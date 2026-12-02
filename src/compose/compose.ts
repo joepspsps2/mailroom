@@ -111,6 +111,11 @@ function walk(blocks: Block[], visit: (n: Inline) => void): void {
     else if (b.t === 'table') {
       for (const c of b.head) inl(c);
       for (const r of b.rows) for (const c of r) inl(c);
+    } else if (b.t === 'scale') {
+      for (const l of b.cells) {
+        visit(l);
+        inl(l.c);
+      }
     } else if (b.t === 'image') {
       if (b.link) {
         visit(b.link);

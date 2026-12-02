@@ -74,6 +74,30 @@ and a ```` ```mermaid ```` fence: it becomes a "view on the website" link card a
 To write a literal `{{` in an article, escape it as `\{\{` (a code span or fence containing `{{` is escaped for you).
 An unescaped `{{…}}` that is not one of the placeholders below fails the check.
 
+### Score buttons (`scale` block)
+
+A fenced block with the info string `scale` becomes one full-width row of buttons, for example the 0–10 question of a
+survey. The cells use the theme's link colour, from light (lowest) to full (highest), with the number on each cell; the
+optional labels sit under the two ends.
+
+````markdown
+```scale
+url: https://forms.example.com/s/feedback?score={n}&ref={{recipient_ref}}
+range: 0-10
+low: Not at all likely
+high: Extremely likely
+```
+````
+
+- `url` (required): `https`, with `{n}` where the number goes. Each button is an ordinary body link, so it goes through the
+  same checks; a URL that holds a per-recipient placeholder is not rewritten to a tracking redirect (see below), any other
+  URL is tracked like every body link.
+- `range` (default `0-10`): 2 to 11 points, numbers 0–100, low to high.
+- `low`, `high` (optional): plain text, at most 40 characters.
+- Anything else in the block (another key, a key twice, a bad value) is an error (`bad_scale`) and the block is shown as code.
+- Plain text version: one line per button (`3 (url)`), then `(0 = low, 10 = high)`.
+- Phones: the row keeps all cells on one line (`table-layout:fixed`); at 375 px eleven cells are about 28 px wide each.
+
 ### Links, tracking and personalisation
 
 | Placeholder | Filled by `personalize()` with |

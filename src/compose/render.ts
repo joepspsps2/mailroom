@@ -16,6 +16,34 @@ function linkHtml(l: Inline & { t: 'link' }, c: Ctx): string {
   return `<a class="mr-link" href="${escapeHtml(href)}" style="color:${c.theme.link};text-decoration:underline;word-break:break-word;overflow-wrap:anywhere">${inner}</a>`;
 }
 
+/** Mix a #rrggbb colour with white: t = 0 → white, t = 1 → the colour. Other colour formats come back unchanged. */
+function tint(hex: string, t: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const v = parseInt(m[1], 16);
+  const ch = (shift: number) => Math.round(255 - (255 - ((v >> shift) & 255)) * t).toString(16).padStart(2, '0');
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}
+
+/** Score buttons: one full-width row, the link colour from light (low) to full (high); dark text on light cells, white on dark. */
+function scaleHtml(b: Block & { t: 'scale' }, c: Ctx, mb: string): string {
+  const n = b.cells.length;
+  const tds = b.cells
+    .map((l, i) => {
+      const t = 0.18 + (0.82 * i) / (n - 1);
+      const fg = t > 0.55 ? '#ffffff' : c.theme.text;
+      const href = l.out ?? l.href;
+      const label = l.c.map((x) => (x.t === 'text' ? escapeHtml(x.v) : '')).join('');
+      const inner = href === '' ? label : `<a class="mr-scale" href="${escapeHtml(href)}" style="display:block;padding:12px 0;background:${tint(c.theme.link, t)};color:${fg};font-family:${c.theme.font};font-size:16px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none;border-radius:4px">${label}</a>`;
+      return `<td align="center" style="padding:0 2px">${inner}</td>`;
+    })
+    .join('');
+  const labels = b.low || b.high
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px"><tr><td class="mr-muted" style="font-size:13px;line-height:1.4;color:${c.theme.muted};text-align:left;font-family:${c.theme.font}">${escapeHtml(b.low ?? '')}</td><td class="mr-muted" style="font-size:13px;line-height:1.4;color:${c.theme.muted};text-align:right;font-family:${c.theme.font}">${escapeHtml(b.high ?? '')}</td></tr></table>`
+    : '';
+  return `<div style="margin:0 0 ${mb}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;border-collapse:separate"><tr>${tds}</tr></table>${labels}</div>`;
+}
+
 function imgHtml(src: string, alt: string, c: Ctx, inline = false): string {
   // imageWidth：給 Outlook for Windows 一個 width 屬性（它不吃 max-width，否則照原圖寬度顯示）；其他信箱仍以 max-width:100% 縮到螢幕寬。
   const w = inline ? undefined : c.theme.imageWidth; // 文中的小圖不套固定寬度
@@ -90,6 +118,8 @@ function blockHtml(b: Block, c: Ctx, last = false): string {
       const inner = b.link && (b.link.out ?? b.link.href) !== '' ? `<a href="${escapeHtml(b.link.out ?? b.link.href)}" style="text-decoration:none">${img}</a>` : img;
       return `<div style="margin:0 0 ${mb};line-height:0">${inner}</div>`;
     }
+    case 'scale':
+      return scaleHtml(b, c, mb);
     case 'embed':
       return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 ${mb}"><tr><td class="mr-code mr-bd" style="background:${c.theme.codeBg};border:1px solid ${c.theme.border};padding:14px 16px;font-size:15px;${T(c)}"><a class="mr-link" href="{{web_url}}" style="color:${c.theme.link}">${escapeHtml(c.labels.embedCard)}</a></td></tr></table>`;
   }
@@ -157,6 +187,10 @@ function blockText(b: Block, l: Labels, indent = ''): string {
       return pad([b.head, ...b.rows].map((r) => r.map((cell) => inlinesText(cell, l).replace(/\n/g, ' ')).join(' | ')).join('\n'));
     case 'image':
       return pad(l.image(b.alt));
+    case 'scale': {
+      const ends = b.low || b.high ? `\n(${[b.low && `${inlineText(b.cells[0].c[0], l)} = ${b.low}`, b.high && `${inlineText(b.cells[b.cells.length - 1].c[0], l)} = ${b.high}`].filter(Boolean).join(', ')})` : '';
+      return pad(b.cells.map((x) => inlineText(x, l)).join('\n') + ends);
+    }
     case 'embed':
       return pad(`${l.embedCard.replace(/\s*→\s*$/, '')}: {{web_url}}`);
   }
