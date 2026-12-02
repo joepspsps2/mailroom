@@ -44,7 +44,10 @@ test('scale: invalid bodies are errors and fall back to a code block', () => {
     ['url: https://example.com/?n=1', /\{n\}/],
     ['url: https://example.com/?n={n}\nrange: 0-11', /11 points/],
     ['url: https://example.com/?n={n}\nrange: 5-5', /2 to 11/],
-    ['url: https://example.com/?n={n}\nlow: <b>x</b>', /plain text/],
+    ['url: https://example.com/?n={n}\nlow: {{name}}', /plain text/],
+    ['url: https://example.com/c/{{c:{n}}}\nrange: 1-2', /tracking placeholder/],
+    ['url: https://example.com/?ref={{recipient_ref}}&x={{n}}', /\{n\}/],
+    ['url: https://[invalid]/?score={n}', /valid https/],
     ['url: https://example.com/?n={n}\ncolour: red', /cannot read/],
     ['url: https://example.com/?n={n}\nurl: https://example.com/?m={n}', /twice/],
   ] as const) {
@@ -56,6 +59,33 @@ test('scale: invalid bodies are errors and fall back to a code block', () => {
   }
   const ok = parseScale('url: https://example.com/?n={n}');
   assert.ok(typeof ok !== 'string' && ok.cells.length === 11 && ok.low === undefined);
+});
+
+test('scale: every number is readable, the cell carries the colour (Outlook), short hex colours shade, labels may hold _ and <, three digits stay on one line, an unclosed fence never becomes buttons', () => {
+  const lum = (h: string) => {
+    const v = parseInt(h.slice(1), 16);
+    const f = (x: number) => { const s = x / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f((v >> 16) & 255) + 0.7152 * f((v >> 8) & 255) + 0.0722 * f(v & 255);
+  };
+  const ratio = (a: string, b: string) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const link of [undefined, '#3A4A9D', '#36c', '#e07a00']) {
+    const t = createTemplate({ brandName: 'Example Weekly', postalAddress: '1 Example Street', footerLines: [], ...(link ? { theme: { link } } : {}) });
+    const c = compose({ source: src(BODY), template: t, issue: 'z', siteBase: 'https://example.com' });
+    const cells = [...c.html.matchAll(/<td align="center" bgcolor="(#[0-9a-f]{6})"[^>]*><a class="mr-scale"[^>]*background:(#[0-9a-f]{6});color:(#[0-9a-f]{6})/g)];
+    assert.equal(cells.length, 11, String(link));
+    for (const [, td, bg, fg] of cells) {
+      assert.equal(td, bg, 'the cell carries the same colour as the link');
+      assert.ok(ratio(bg, fg) >= 4.5, `${link}: ${fg} on ${bg} = ${ratio(bg, fg).toFixed(2)}`);
+    }
+    assert.ok(new Set(cells.map((x) => x[2])).size > 3, `${link}: shades differ`);
+  }
+  const ok = parseScale('url: https://example.com/?n={n}&ref={{recipient_ref}}\nlow: Below_average\nhigh: < 1 hour');
+  assert.ok(typeof ok !== 'string' && ok.cells[3].href === 'https://example.com/?n=3&ref={{recipient_ref}}');
+  const three = compose({ source: src('url: https://example.com/?n={n}\nrange: 90-100'), template, issue: 'q', siteBase: 'https://example.com' });
+  assert.match(three.html, /font-size:12px[^"]*white-space:nowrap[^>]*>100</);
+  const unclosed = compose({ source: src(BODY).replace(/```\n\nThanks\.\n$/, ''), template, issue: 'u', siteBase: 'https://example.com' });
+  assert.ok(unclosed.problems.some((p) => p.code === 'unclosed_fence'));
+  assert.ok(!unclosed.html.includes('mr-scale'), 'an unclosed fence never becomes buttons');
 });
 
 test('scale: a plain code fence with another info string is unchanged', () => {

@@ -93,7 +93,12 @@ high: Extremely likely
   same checks; a URL that holds a per-recipient placeholder is not rewritten to a tracking redirect (see below), any other
   URL is tracked like every body link.
 - `range` (default `0-10`): 2 to 11 points, numbers 0–100, low to high.
-- `low`, `high` (optional): plain text, at most 40 characters.
+- `low`, `high` (optional): text without `{` `}`, at most 40 characters (escaped when rendered).
+- The URL may not contain a tracking placeholder (`{{c:…}}`); `{n}` is replaced only outside `{{…}}`.
+- Each number is dark or white, whichever contrasts more with its cell; a shade that cannot reach 4.5:1 is moved toward the
+  nearer end. The colour is set on the table cell as well as on the link, so Outlook for Windows (which ignores padding and
+  background on links) still shows coloured cells. Three-digit numbers use a smaller size so they stay on one line.
+- An unclosed fence is reported (`unclosed_fence`) and never becomes buttons.
 - Anything else in the block (another key, a key twice, a bad value) is an error (`bad_scale`) and the block is shown as code.
 - Plain text version: one line per button (`3 (url)`), then `(0 = low, 10 = high)`.
 - Phones: the row keeps all cells on one line (`table-layout:fixed`); at 375 px eleven cells are about 28 px wide each.

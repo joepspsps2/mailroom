@@ -738,8 +738,19 @@ export function parseScale(body: string): (Block & { t: 'scale' }) | string {
     kv.set(k, m[2].trim());
   }
   const url = kv.get('url') ?? '';
-  if (!/^https:\/\/[^\s<>"]+$/i.test(url)) return 'url: must be an https address without spaces';
-  if (!url.includes('{n}')) return 'url: must contain {n} where the score goes';
+  if (!/^https:\/\/[^\s<>"\u0000-\u001f\u007f]+$/i.test(url)) return 'url: must be an https address without spaces';
+  // {n} is replaced only outside {{…}} placeholders, and the URL may not hold a tracking placeholder ({{c:…}}):
+  // otherwise expanding it could forge link-table references that the pre-send check would trust.
+  const parts = url.split(/(\{\{[^{}]*\}\})/);
+  if (/\{\{\s*c\s*:/i.test(url)) return 'url: may not contain a tracking placeholder';
+  if (!parts.some((p, i) => i % 2 === 0 && p.includes('{n}'))) return 'url: must contain {n} (outside {{…}}) where the score goes';
+  const at = (n: number) => parts.map((p, i) => (i % 2 === 0 ? p.split('{n}').join(String(n)) : p)).join('');
+  try {
+    const u = new URL(at(0).replace(/\{\{[^{}]*\}\}/g, 'x'));
+    if (u.protocol !== 'https:' || !u.hostname) throw new Error('host');
+  } catch {
+    return 'url: not a valid https address';
+  }
   const r = /^(\d{1,3})\s*-\s*(\d{1,3})$/.exec(kv.get('range') ?? '0-10');
   if (!r) return 'range: write it as 0-10';
   const from = Number(r[1]);
@@ -747,10 +758,11 @@ export function parseScale(body: string): (Block & { t: 'scale' }) | string {
   if (!(from < to) || to > 100 || to - from > 10) return 'range: needs 2 to 11 points between 0 and 100, low to high';
   for (const k of ['low', 'high'] as const) {
     const t = kv.get(k);
-    if (t !== undefined && (t.length > 40 || /[<>{}\[\]`*_]/.test(t))) return `${k}: plain text only, at most 40 characters`;
+    // Labels are escaped when rendered; only braces (placeholder syntax) are refused. Length counts characters, not UTF-16 units.
+    if (t !== undefined && ([...t].length > 40 || /[{}]/.test(t))) return `${k}: plain text without { }, at most 40 characters`;
   }
   const cells: (Inline & { t: 'link' })[] = [];
-  for (let n = from; n <= to; n++) cells.push({ t: 'link', href: url.split('{n}').join(String(n)), c: [{ t: 'text', v: String(n) }] });
+  for (let n = from; n <= to; n++) cells.push({ t: 'link', href: at(n), c: [{ t: 'text', v: String(n) }] });
   return { t: 'scale', cells, ...(kv.get('low') ? { low: kv.get('low') } : {}), ...(kv.get('high') ? { high: kv.get('high') } : {}) };
 }
 
@@ -995,7 +1007,7 @@ function parseBlocks(lines: string[], ctx: Ctx, col = 0, restrictFirst = false):
       // 圖表（mermaid）信裡畫不出來：換成「到網站看」連結卡
       const kind = fence.info.split(/\s+/)[0].toLowerCase();
       if (kind === 'mermaid') blocks.push({ t: 'embed' });
-      else if (kind === 'scale') {
+      else if (kind === 'scale' && closed) {
         const sc = parseScale(v);
         if (typeof sc === 'string') {
           ctx.problems.push({ code: 'bad_scale', severity: 'error', message: `scale block: ${sc}`, where: clip(line) });

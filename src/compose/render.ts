@@ -16,13 +16,41 @@ function linkHtml(l: Inline & { t: 'link' }, c: Ctx): string {
   return `<a class="mr-link" href="${escapeHtml(href)}" style="color:${c.theme.link};text-decoration:underline;word-break:break-word;overflow-wrap:anywhere">${inner}</a>`;
 }
 
-/** Mix a #rrggbb colour with white: t = 0 → white, t = 1 → the colour. Other colour formats come back unchanged. */
-function tint(hex: string, t: number): string {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return hex;
-  const v = parseInt(m[1], 16);
-  const ch = (shift: number) => Math.round(255 - (255 - ((v >> shift) & 255)) * t).toString(16).padStart(2, '0');
-  return `#${ch(16)}${ch(8)}${ch(0)}`;
+/** #rgb / #rrggbb → [r, g, b]; other formats → null. */
+function rgbOf(hex: string): [number, number, number] | null {
+  let h = hex.trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(h)) h = h.split('').map((x) => x + x).join('');
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+  const v = parseInt(h, 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+const hexOf = (c: [number, number, number]) => `#${c.map((x) => Math.round(x).toString(16).padStart(2, '0')).join('')}`;
+/** Mix a colour with white: t = 0 → white, t = 1 → the colour. */
+const tint = (c: [number, number, number], t: number): [number, number, number] => [0, 1, 2].map((i) => Math.round(255 - (255 - c[i]) * t)) as [number, number, number]; // rounded first, so the contrast is checked on the colour actually sent
+function luminance(c: [number, number, number]): number {
+  const f = (x: number) => { const s = x / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+}
+const contrast = (a: [number, number, number], b: [number, number, number]) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+/**
+ * Background and number colour for one cell. The shade goes from light (t = 0.18) to full (t = 1); the number is dark or white,
+ * whichever contrasts more. If neither reaches 4.5:1 the shade is moved toward the nearer end until one does.
+ */
+function cellColours(link: string, text: string, t: number): { bg: string; fg: string } {
+  const base = rgbOf(link);
+  const dark = rgbOf(text) ?? [26, 26, 26];
+  const white: [number, number, number] = [255, 255, 255];
+  if (!base) return { bg: link, fg: '#ffffff' };
+  let tt = t;
+  for (let step = 0; step < 60; step++) {
+    const bg = tint(base, tt);
+    const [cd, cw] = [contrast(dark, bg), contrast(white, bg)];
+    if (Math.max(cd, cw) >= 4.5) return { bg: hexOf(bg), fg: cw >= cd ? '#ffffff' : hexOf(dark) };
+    tt = cw >= cd ? Math.min(1, tt + 0.02) : Math.max(0, tt - 0.02);
+  }
+  const bg = tint(base, tt);
+  return { bg: hexOf(bg), fg: contrast(white, bg) >= contrast(dark, bg) ? '#ffffff' : hexOf(dark) };
 }
 
 /** Score buttons: one full-width row, the link colour from light (low) to full (high); dark text on light cells, white on dark. */
@@ -30,12 +58,13 @@ function scaleHtml(b: Block & { t: 'scale' }, c: Ctx, mb: string): string {
   const n = b.cells.length;
   const tds = b.cells
     .map((l, i) => {
-      const t = 0.18 + (0.82 * i) / (n - 1);
-      const fg = t > 0.55 ? '#ffffff' : c.theme.text;
+      const { bg, fg } = cellColours(c.theme.link, c.theme.text, 0.18 + (0.82 * i) / (n - 1));
       const href = l.out ?? l.href;
       const label = l.c.map((x) => (x.t === 'text' ? escapeHtml(x.v) : '')).join('');
-      const inner = href === '' ? label : `<a class="mr-scale" href="${escapeHtml(href)}" style="display:block;padding:12px 0;background:${tint(c.theme.link, t)};color:${fg};font-family:${c.theme.font};font-size:16px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none;border-radius:4px">${label}</a>`;
-      return `<td align="center" style="padding:0 2px">${inner}</td>`;
+      const size = label.length >= 3 ? 12 : 16; // three-digit numbers stay on one line in narrow cells
+      // Colour on the cell as well as on the link: Outlook for Windows ignores padding and background on <a>.
+      const inner = href === '' ? label : `<a class="mr-scale" href="${escapeHtml(href)}" style="display:block;padding:12px 0;background:${bg};color:${fg};font-family:${c.theme.font};font-size:${size}px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none;white-space:nowrap;border-radius:4px">${label}</a>`;
+      return `<td align="center" bgcolor="${bg}" style="background:${bg};border:2px solid ${c.theme.card};border-radius:6px;padding:0">${inner}</td>`;
     })
     .join('');
   const labels = b.low || b.high
