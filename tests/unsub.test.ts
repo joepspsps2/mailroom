@@ -72,7 +72,9 @@ test('券：沒鑰匙、鑰匙太短＝簽不出來也驗不過（不會簽出�
   const token = await signUnsubToken(secrets, { list: 'weekly', contactId: 1 });
   assert.equal(await verifyUnsubToken(['short'], token), null);
   await assert.rejects(signUnsubToken(secrets, { list: 'Bad List', contactId: 1 }), /bad_list/);
-  await assert.rejects(signUnsubToken(secrets, { list: 'weekly', contactId: 0 }), /bad_contact/);
+  await assert.rejects(signUnsubToken(secrets, { list: 'weekly', contactId: -1 }), /bad_contact/);
+  // 測試信（編號 0）：簽得出來，但驗券不認（測試信的退訂連結不能讓任何人退訂）
+  assert.equal(await verifyUnsubToken(secrets, await signUnsubToken(secrets, { list: 'weekly', contactId: 0, campaign: 'c1' })), null);
   await assert.rejects(signUnsubToken(secrets, { list: 'weekly', contactId: 1, campaign: 'a.b' }), /bad_campaign/);
 });
 

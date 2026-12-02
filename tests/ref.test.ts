@@ -147,3 +147,24 @@ test('審查修正：佔位只在 # 後面的網址照打 # 前面；圖片網�
   assert.ok(!hit.some((u) => u.includes('{{') || u.includes('127.0.0.1')), hit.join(' '));
   assert.ok(hit.includes('https://example.com/missing'));
 });
+
+test('測試信走真的個人化（退訂券＋收件人代號）：編號 0 寄得出去，退訂連結不認、代號查得到 test', async () => {
+  const { personalizeRender, unsubLinksFromEnv, refFromEnv } = await import('../src/broadcast/worker.ts');
+  const { saveDraft, sendTest } = await import('../src/broadcast/index.ts');
+  const { verifyUnsubToken, unsubSecrets } = await import('../src/unsub.ts');
+  const env = { DB: null as never, UNSUB_TOKEN_SECRET: 'test-secret-0123456789abcdef', UNSUB_BASE_URL: 'https://u.example.com', REF_TOKEN_SECRET: SECRET };
+  const w = await makeWorld({ members: 1 });
+  await saveDraft(w.db, {
+    id: 'fb-t', list: 'weekly', subject: 'Issue test', from: `news@${DOMAIN}`, webUrl: 'https://www.example.com/i/fb-t',
+    html: '<p><a href="https://forms.example.com/s/fb?ref={{recipient_ref}}">fb</a> <a href="{{unsubscribe_url}}">u</a></p>', text: 'u {{unsubscribe_url}}',
+    headers: {}, audience: { waves: [['*']] },
+  }, { marketingDomain: DOMAIN, now: w.now });
+  const r = await sendTest(w.db, 'fb-t', { to: ['me@example.com'] }, { postman: w.postman, render: personalizeRender(unsubLinksFromEnv(env), undefined, refFromEnv(env)), allowed: ['me@example.com'], domain: DOMAIN, now: w.now });
+  assert.ok(r.ok);
+  assert.deepEqual(r.results, [{ to: 'me@example.com', ok: true }]);
+  const html = w.postman.accepted.at(-1)!.html;
+  const ref = decodeURIComponent(html.match(/ref=([^"&]+)/)![1]);
+  assert.deepEqual(await lookupRef(w.db, secrets, ref), { campaign: { id: 'fb-t', subject: 'Issue test', list: 'weekly' }, contact: null, test: true });
+  const unsub = html.match(/href="https:\/\/u\.example\.com\/[^"]*?([A-Za-z0-9._-]+)"/)!;
+  assert.equal(await verifyUnsubToken(unsubSecrets(env.UNSUB_TOKEN_SECRET), unsub[1]), null);
+});
