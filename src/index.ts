@@ -30,6 +30,7 @@ import { handleSesWebhook } from './ses-events.ts';
 import { handleBroadcastRequest, isBroadcastPath } from './broadcast/routes.ts';
 import { broadcastDeps, broadcastQueue, broadcastTick, isBroadcastBatch, testSendDeps, type BroadcastEnv } from './broadcast/worker.ts';
 import { handleTrackRequest, resolveTrackSettings, trackHost, trackSecrets } from './track.ts';
+import { lookupRef, REF_LIMITS, refSecrets } from './ref.ts';
 
 export interface Env extends BroadcastEnv {
   DB: D1Database;
@@ -305,6 +306,15 @@ export default {
       if (fromProblem) return json({ status: 'rejected', retryable: false, reason: 'from_not_allowed' }, 400);
       const result = await send(deps(env), { ...req, site });
       return json(result, result.status === 'rejected' ? 400 : result.status === 'failed' ? 502 : 200);
+    }
+
+    // 收件人代號查詢（帶專用查詢口令，不是管理口令）：別的服務問「這張代號是哪一期、哪一位」。見 ref.ts。
+    if (url.pathname === '/v1/ref' && request.method === 'GET') {
+      if (!sameToken(bearer(request), env.REF_LOOKUP_TOKEN ?? '')) return notFound();
+      const over = await takeRate(env.DB, '_ref', REF_LIMITS);
+      if (over) return new Response('rate limited', { status: 429, headers: { 'retry-after': over === 'day' ? '3600' : '60' } });
+      const found = await lookupRef(env.DB, refSecrets(env.REF_TOKEN_SECRET, env.REF_TOKEN_SECRET_PREVIOUS), url.searchParams.get('token'));
+      return found ? json({ ok: true, ...found }) : json({ ok: false, reason: 'not_found' }, 404);
     }
 
     // 名單管理入口（帶管理口令）：見 list-routes.ts。

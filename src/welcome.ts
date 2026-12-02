@@ -66,6 +66,8 @@ export function checkWelcome(input: WelcomeInput, marketingDomain: string): stri
     if (p.used.has('c') || p.used.has('o')) return 'tracking_not_supported';
     if (!p.used.has('unsubscribe_url')) return 'unsubscribe_link_missing';
     if (p.used.has('unsubscribe_mailto')) return 'unknown_placeholder';
+    // 收件人代號綁「期別」，歡迎信沒有期別，填不出來
+    if (p.used.has('recipient_ref')) return 'unknown_placeholder';
   }
   return null;
 }

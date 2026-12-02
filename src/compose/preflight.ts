@@ -163,12 +163,21 @@ export async function preflight(c: ComposeResult, opts: PreflightOptions): Promi
   } else {
     linksChecked = true;
     const f = opts.fetch ?? (globalThis.fetch as unknown as NonNullable<PreflightOptions['fetch']>);
-    const targets = new Map<string, 'link' | 'image' | 'web'>();
-    for (const l of c.links) targets.set(l.original, 'link');
+    // shape＝只檢查網址格式與主機、不打：網址的路徑或查詢字串裡有每人佔位（例 ?ref={{recipient_ref}}），寄出前沒有真值，打了只會得到「參數不對」。
+    const targets = new Map<string, 'link' | 'image' | 'web' | 'shape' | 'image-shape'>();
+    const add2 = (u: string, kind: 'link' | 'image') => {
+      if (!u.includes('{{')) return void (targets.has(u) || targets.set(u, kind));
+      const hashAt = u.indexOf('#');
+      // 佔位只在 # 後面：# 前面照樣打
+      if (hashAt > 0 && u.indexOf('{{') > hashAt) return void (targets.has(u.slice(0, hashAt)) || targets.set(u.slice(0, hashAt), kind));
+      targets.set(u, kind === 'image' ? 'image-shape' : 'shape');
+    };
+    for (const l of c.links) add2(l.original, 'link');
+    // 整個 href 就是佔位（退訂、網頁版）、追蹤轉址：寄出時才有值，另有專門檢查
     const skipHref = (h: string) => h === '' || h.startsWith('{{') || /^(mailto:|tel:|#)/i.test(h) || /\/c\/\{\{c:\d+\}\}$/.test(h);
     const finalUrls = new Set(c.links.map((l) => l.url)); // 沒有追蹤網址時 HTML 裡放的是加了 utm 的網址，已用原網址查過，不重複打
-    for (const h of refs.hrefs) if (!skipHref(h) && !targets.has(h) && !finalUrls.has(h)) targets.set(h, 'link');
-    for (const i of refs.imgs) if (i.src && !isPixel(i.src)) targets.set(i.src, 'image');
+    for (const h of refs.hrefs) if (!skipHref(h) && !targets.has(h) && !finalUrls.has(h)) add2(h, 'link');
+    for (const i of refs.imgs) if (i.src && !isPixel(i.src)) add2(i.src, 'image');
     if (opts.webUrl) targets.set(opts.webUrl, 'web');
     const list = [...targets.entries()];
     let cursor = 0;
@@ -177,18 +186,20 @@ export async function preflight(c: ComposeResult, opts: PreflightOptions): Promi
       while (cursor < list.length) {
         const [url, kind] = list[cursor++];
         let host = '';
+        const shapeOnly = kind === 'shape' || kind === 'image-shape';
         try {
-          const u = new URL(url);
+          const u = new URL(shapeOnly ? url.replace(/\{\{[^}]*\}\}/g, 'x') : url);
           if (!/^https?:$/.test(u.protocol)) throw new Error('scheme');
           host = u.hostname;
         } catch {
-          add('link_invalid', 'error', kind === 'image' ? '圖片網址格式不對（或是待補標記）' : '網址格式不對（或是待補標記）', url.slice(0, 80));
+          add('link_invalid', 'error', kind === 'image' || kind === 'image-shape' ? '圖片網址格式不對（或是待補標記）' : '網址格式不對（或是待補標記）', url.slice(0, 80));
           continue;
         }
         if (privateHost(host)) {
           add('link_private_host', 'error', '連結指向內網或本機位址', url.slice(0, 80));
           continue;
         }
+        if (shapeOnly) continue;
         const { status, blocked } = await probe(f, url, timeout);
         linkStatuses.push({ url, status, kind });
         if (kind === 'web' && status > 0 && !blocked) webChecked = true;

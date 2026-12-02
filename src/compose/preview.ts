@@ -9,6 +9,8 @@ export const SAMPLE_VARS: RecipientVars = {
   email: 'reader@example.com',
   unsubscribe_url: 'https://example.com/unsubscribe/preview',
   web_url: 'https://example.com/issue/preview',
+  unsubscribe_mailto: 'mailto:unsubscribe@example.com?subject=preview',
+  recipient_ref: 'preview',
 };
 
 export interface PreviewOptions {
