@@ -16,6 +16,63 @@ function linkHtml(l: Inline & { t: 'link' }, c: Ctx): string {
   return `<a class="mr-link" href="${escapeHtml(href)}" style="color:${c.theme.link};text-decoration:underline;word-break:break-word;overflow-wrap:anywhere">${inner}</a>`;
 }
 
+/** #rgb / #rrggbb → [r, g, b]; other formats → null. */
+function rgbOf(hex: string): [number, number, number] | null {
+  let h = hex.trim().replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(h)) h = h.split('').map((x) => x + x).join('');
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+  const v = parseInt(h, 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+const hexOf = (c: [number, number, number]) => `#${c.map((x) => Math.round(x).toString(16).padStart(2, '0')).join('')}`;
+/** Mix a colour with white: t = 0 → white, t = 1 → the colour. */
+const tint = (c: [number, number, number], t: number): [number, number, number] => [0, 1, 2].map((i) => Math.round(255 - (255 - c[i]) * t)) as [number, number, number]; // rounded first, so the contrast is checked on the colour actually sent
+function luminance(c: [number, number, number]): number {
+  const f = (x: number) => { const s = x / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+}
+const contrast = (a: [number, number, number], b: [number, number, number]) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+/**
+ * Background and number colour for one cell. The shade goes from light (t = 0.18) to full (t = 1); the number is dark or white,
+ * whichever contrasts more. If neither reaches 4.5:1 the shade is moved toward the nearer end until one does.
+ */
+function cellColours(link: string, text: string, t: number): { bg: string; fg: string } {
+  const base = rgbOf(link);
+  const dark = rgbOf(text) ?? [26, 26, 26];
+  const white: [number, number, number] = [255, 255, 255];
+  if (!base) return { bg: link, fg: '#ffffff' };
+  let tt = t;
+  for (let step = 0; step < 60; step++) {
+    const bg = tint(base, tt);
+    const [cd, cw] = [contrast(dark, bg), contrast(white, bg)];
+    if (Math.max(cd, cw) >= 4.5) return { bg: hexOf(bg), fg: cw >= cd ? '#ffffff' : hexOf(dark) };
+    tt = cw >= cd ? Math.min(1, tt + 0.02) : Math.max(0, tt - 0.02);
+  }
+  const bg = tint(base, tt);
+  return { bg: hexOf(bg), fg: contrast(white, bg) >= contrast(dark, bg) ? '#ffffff' : hexOf(dark) };
+}
+
+/** Score buttons: one full-width row, the link colour from light (low) to full (high); dark text on light cells, white on dark. */
+function scaleHtml(b: Block & { t: 'scale' }, c: Ctx, mb: string): string {
+  const n = b.cells.length;
+  const tds = b.cells
+    .map((l, i) => {
+      const { bg, fg } = cellColours(c.theme.link, c.theme.text, 0.18 + (0.82 * i) / (n - 1));
+      const href = l.out ?? l.href;
+      const label = l.c.map((x) => (x.t === 'text' ? escapeHtml(x.v) : '')).join('');
+      const size = label.length >= 3 ? 12 : 16; // three-digit numbers stay on one line in narrow cells
+      // Colour on the cell as well as on the link: Outlook for Windows ignores padding and background on <a>.
+      const inner = href === '' ? label : `<a class="mr-scale" href="${escapeHtml(href)}" style="display:block;padding:12px 0;background:${bg};color:${fg};font-family:${c.theme.font};font-size:${size}px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none;white-space:nowrap;border-radius:4px">${label}</a>`;
+      return `<td align="center" bgcolor="${bg}" style="background:${bg};border:2px solid ${c.theme.card};border-radius:6px;padding:0">${inner}</td>`;
+    })
+    .join('');
+  const labels = b.low || b.high
+    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px"><tr><td class="mr-muted" style="font-size:13px;line-height:1.4;color:${c.theme.muted};text-align:left;font-family:${c.theme.font}">${escapeHtml(b.low ?? '')}</td><td class="mr-muted" style="font-size:13px;line-height:1.4;color:${c.theme.muted};text-align:right;font-family:${c.theme.font}">${escapeHtml(b.high ?? '')}</td></tr></table>`
+    : '';
+  return `<div style="margin:0 0 ${mb}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;border-collapse:separate"><tr>${tds}</tr></table>${labels}</div>`;
+}
+
 function imgHtml(src: string, alt: string, c: Ctx, inline = false): string {
   // imageWidth：給 Outlook for Windows 一個 width 屬性（它不吃 max-width，否則照原圖寬度顯示）；其他信箱仍以 max-width:100% 縮到螢幕寬。
   const w = inline ? undefined : c.theme.imageWidth; // 文中的小圖不套固定寬度
@@ -90,6 +147,8 @@ function blockHtml(b: Block, c: Ctx, last = false): string {
       const inner = b.link && (b.link.out ?? b.link.href) !== '' ? `<a href="${escapeHtml(b.link.out ?? b.link.href)}" style="text-decoration:none">${img}</a>` : img;
       return `<div style="margin:0 0 ${mb};line-height:0">${inner}</div>`;
     }
+    case 'scale':
+      return scaleHtml(b, c, mb);
     case 'embed':
       return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 ${mb}"><tr><td class="mr-code mr-bd" style="background:${c.theme.codeBg};border:1px solid ${c.theme.border};padding:14px 16px;font-size:15px;${T(c)}"><a class="mr-link" href="{{web_url}}" style="color:${c.theme.link}">${escapeHtml(c.labels.embedCard)}</a></td></tr></table>`;
   }
@@ -157,6 +216,10 @@ function blockText(b: Block, l: Labels, indent = ''): string {
       return pad([b.head, ...b.rows].map((r) => r.map((cell) => inlinesText(cell, l).replace(/\n/g, ' ')).join(' | ')).join('\n'));
     case 'image':
       return pad(l.image(b.alt));
+    case 'scale': {
+      const ends = b.low || b.high ? `\n(${[b.low && `${inlineText(b.cells[0].c[0], l)} = ${b.low}`, b.high && `${inlineText(b.cells[b.cells.length - 1].c[0], l)} = ${b.high}`].filter(Boolean).join(', ')})` : '';
+      return pad(b.cells.map((x) => inlineText(x, l)).join('\n') + ends);
+    }
     case 'embed':
       return pad(`${l.embedCard.replace(/\s*→\s*$/, '')}: {{web_url}}`);
   }

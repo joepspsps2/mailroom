@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.6
+
+Nothing changes unless you use the new block.
+
+### New
+
+- **Score buttons** (```` ```scale ```` fenced block, see `docs/composing.md`): one full-width row of buttons for a scale question (2 to 11 points), shaded from light to full link colour, with optional end labels. The buttons are ordinary body links: same checks, placeholders kept, tracked unless the URL holds a per-recipient placeholder. An invalid block is an error (`bad_scale`).
+
 ## 0.3.5
 
 ### Fixed

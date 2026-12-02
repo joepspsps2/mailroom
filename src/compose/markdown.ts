@@ -27,7 +27,9 @@ export type Block =
   | { t: 'code'; v: string }
   | { t: 'table'; head: Inline[][]; align: (string | null)[]; rows: Inline[][][] }
   | { t: 'image'; src: string; alt: string; link?: Inline & { t: 'link' } }
-  | { t: 'embed' };
+  | { t: 'embed' }
+  /** A row of score buttons from a ```scale fence (see docs/composing.md). */
+  | { t: 'scale'; cells: (Inline & { t: 'link' })[]; low?: string; high?: string };
 
 export interface Parsed {
   blocks: Block[];
@@ -719,6 +721,51 @@ interface Fence {
   info: string;
 }
 /** 程式碼框開頭：最多縮 3 格、3 個以上 ` 或 ~；反引號框的說明文字裡不能有反引號（不然那是行內程式碼）。 */
+/**
+ * ```scale block body: `url:` (https, contains `{n}`), `range:` (`0-10`; at most 11 points, numbers 0–100),
+ * optional `low:` / `high:` (plain text, at most 40 characters). One `key: value` per line; anything else is an error.
+ * Returns the block or the reason it is invalid.
+ */
+export function parseScale(body: string): (Block & { t: 'scale' }) | string {
+  const kv = new Map<string, string>();
+  for (const raw of body.split('\n')) {
+    const line = raw.trim();
+    if (line === '') continue;
+    const m = /^(url|range|low|high)\s*:\s*(.*)$/i.exec(line);
+    if (!m) return `cannot read the line "${line.slice(0, 40)}" (use url:, range:, low:, high:)`;
+    const k = m[1].toLowerCase();
+    if (kv.has(k)) return `${k}: given twice`;
+    kv.set(k, m[2].trim());
+  }
+  const url = kv.get('url') ?? '';
+  if (!/^https:\/\/[^\s<>"\u0000-\u001f\u007f]+$/i.test(url)) return 'url: must be an https address without spaces';
+  // {n} is replaced only outside {{…}} placeholders, and the URL may not hold a tracking placeholder ({{c:…}}):
+  // otherwise expanding it could forge link-table references that the pre-send check would trust.
+  const parts = url.split(/(\{\{[^{}]*\}\})/);
+  if (/\{\{\s*c\s*:/i.test(url)) return 'url: may not contain a tracking placeholder';
+  if (!parts.some((p, i) => i % 2 === 0 && p.includes('{n}'))) return 'url: must contain {n} (outside {{…}}) where the score goes';
+  const at = (n: number) => parts.map((p, i) => (i % 2 === 0 ? p.split('{n}').join(String(n)) : p)).join('');
+  try {
+    const u = new URL(at(0).replace(/\{\{[^{}]*\}\}/g, 'x'));
+    if (u.protocol !== 'https:' || !u.hostname) throw new Error('host');
+  } catch {
+    return 'url: not a valid https address';
+  }
+  const r = /^(\d{1,3})\s*-\s*(\d{1,3})$/.exec(kv.get('range') ?? '0-10');
+  if (!r) return 'range: write it as 0-10';
+  const from = Number(r[1]);
+  const to = Number(r[2]);
+  if (!(from < to) || to > 100 || to - from > 10) return 'range: needs 2 to 11 points between 0 and 100, low to high';
+  for (const k of ['low', 'high'] as const) {
+    const t = kv.get(k);
+    // Labels are escaped when rendered; only braces (placeholder syntax) are refused. Length counts characters, not UTF-16 units.
+    if (t !== undefined && ([...t].length > 40 || /[{}]/.test(t))) return `${k}: plain text without { }, at most 40 characters`;
+  }
+  const cells: (Inline & { t: 'link' })[] = [];
+  for (let n = from; n <= to; n++) cells.push({ t: 'link', href: at(n), c: [{ t: 'text', v: String(n) }] });
+  return { t: 'scale', cells, ...(kv.get('low') ? { low: kv.get('low') } : {}), ...(kv.get('high') ? { high: kv.get('high') } : {}) };
+}
+
 function fenceOpen(line: string): Fence | null {
   const m = line.match(/^( {0,3})(`{3,}|~{3,})(.*)$/);
   if (!m || (m[2][0] === '`' && m[3].includes('`'))) return null;
@@ -958,8 +1005,15 @@ function parseBlocks(lines: string[], ctx: Ctx, col = 0, restrictFirst = false):
       const v = body.join('\n');
       ctx.inCode += marks(v);
       // 圖表（mermaid）信裡畫不出來：換成「到網站看」連結卡
-      if (fence.info.split(/\s+/)[0].toLowerCase() === 'mermaid') blocks.push({ t: 'embed' });
-      else blocks.push({ t: 'code', v: protectBraces(v) });
+      const kind = fence.info.split(/\s+/)[0].toLowerCase();
+      if (kind === 'mermaid') blocks.push({ t: 'embed' });
+      else if (kind === 'scale' && closed) {
+        const sc = parseScale(v);
+        if (typeof sc === 'string') {
+          ctx.problems.push({ code: 'bad_scale', severity: 'error', message: `scale block: ${sc}`, where: clip(line) });
+          blocks.push({ t: 'code', v: protectBraces(v) });
+        } else blocks.push(sc);
+      } else blocks.push({ t: 'code', v: protectBraces(v) });
       continue;
     }
     if (HR.test(line)) {
