@@ -54,7 +54,8 @@ export async function signUnsubToken(secrets: UnsubSecrets, claims: UnsubClaims)
   const secret = secrets[0];
   if (!secret || secret.length < MIN_SECRET) throw new Error('unsub_secret_missing_or_short');
   if (typeof claims.list !== 'string' || !LIST_ID.test(claims.list)) throw new Error('bad_list');
-  if (!Number.isSafeInteger(claims.contactId) || claims.contactId < 1) throw new Error('bad_contact');
+  // 0＝測試信（不存在的收件人）：照簽，但驗券時一律不認（見 verifyUnsubToken），點了不會讓任何人退訂。
+  if (!Number.isSafeInteger(claims.contactId) || claims.contactId < 0) throw new Error('bad_contact');
   const campaign = claims.campaign ? claims.campaign : '-';
   if (campaign !== '-' && !CAMPAIGN_ID.test(campaign)) throw new Error('bad_campaign');
   const payload = [TOKEN_FORMAT, claims.list, claims.contactId.toString(36), campaign].join('.');

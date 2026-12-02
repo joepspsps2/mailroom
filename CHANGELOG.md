@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5
+
+### Fixed
+
+- Test mail (`campaign test`) failed for every address with `bad_contact` when unsubscribe links were configured: the test recipient (contact id 0) could not get an unsubscribe token. Contact id 0 is now signed, and such a token is never accepted, so the unsubscribe link in a test mail cannot unsubscribe anyone.
+
 ## 0.3.4
 
 Nothing changes unless you set the new options or use the new placeholder.
