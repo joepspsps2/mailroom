@@ -10,6 +10,7 @@ import { FakePostman, type FakeRule, type Postman } from './postman.ts';
 import { parseAllowed, type TestSendDeps } from './test-send.ts';
 import { SesPostman } from './ses.ts';
 import { trackHost, trackSecrets, trackSigner } from '../track.ts';
+import { refSecrets, signRef } from '../ref.ts';
 
 export interface BroadcastEnv {
   DB: D1Database;
@@ -49,6 +50,12 @@ export interface BroadcastEnv {
   TRACK_TOKEN_SECRET_PREVIOUS?: string;
   /** 追蹤設定（JSON，只寫想改的欄位，見 docs/tracking.md）。 */
   TRACK_CONFIG?: string | Record<string, unknown>;
+  /** 收件人代號簽章鑰匙（Secret，至少 16 字元；見 ref.ts）。內容用到 {{recipient_ref}} 卻沒設＝那期因 render_error 暫停。 */
+  REF_TOKEN_SECRET?: string;
+  /** 換鑰匙過渡期：舊鑰匙（逗號分隔），只驗證不簽新券。 */
+  REF_TOKEN_SECRET_PREVIOUS?: string;
+  /** 查詢口令（Secret）：別的服務用它呼叫 GET /v1/ref 查代號是哪一期、哪一位。沒設＝/v1/ref 一律 404。 */
+  REF_LOOKUP_TOKEN?: string;
 }
 
 export const DEFAULT_BROADCAST_QUEUE = 'mailroom-broadcast';
@@ -103,10 +110,13 @@ type Links = { unsubscribe_url: string; unsubscribe_mailto?: string | null };
 /**
  * 預設的個人化：compose 的 personalize（{{name}} {{email}} {{unsubscribe_url}} {{unsubscribe_mailto}} {{web_url}}，標頭一起填）。
  * 退訂連結由 links 提供；拿不到＝丟例外（這期會被暫停，不寄出沒有退訂連結的信）。
+ * 收件人代號由 ref 提供（選填）；內容用到 {{recipient_ref}} 卻沒有＝personalize 丟例外、這期暫停。
  */
 export type TrackFor = (c: CampaignRow, r: RecipientRow, contents: string[]) => Promise<NonNullable<Parameters<typeof personalize>[2]>['track']>;
 
-export function personalizeRender(links?: (c: CampaignRow, r: RecipientRow) => Links | null | Promise<Links | null>, track?: Parameters<typeof personalize>[2] | TrackFor) {
+export type RefFor = (c: CampaignRow, r: RecipientRow) => Promise<string | null>;
+
+export function personalizeRender(links?: (c: CampaignRow, r: RecipientRow) => Links | null | Promise<Links | null>, track?: Parameters<typeof personalize>[2] | TrackFor, ref?: RefFor) {
   return async (c: CampaignRow, r: RecipientRow & { name: string | null }): Promise<RenderResult> => {
     const l = await links?.(c, r);
     if (!l) throw new Error('unsubscribe links not configured');
@@ -118,7 +128,9 @@ export function personalizeRender(links?: (c: CampaignRow, r: RecipientRow) => L
       throw new Error('bad campaign headers');
     }
     const opts = typeof track === 'function' ? { track: await track(c, r, [c.html, c.text, ...Object.values(headers)]) } : track;
-    return personalize({ html: c.html, text: c.text, headers }, { name: r.name, email: r.email, web_url: c.web_url, ...l }, opts);
+    const usesRef = /\{\{\s*recipient_ref\s*\}\}/.test([c.html, c.text, ...Object.values(headers)].join('\n'));
+    const recipient_ref = usesRef && ref ? await ref(c, r) : null;
+    return personalize({ html: c.html, text: c.text, headers }, { name: r.name, email: r.email, web_url: c.web_url, recipient_ref, ...l }, opts);
   };
 }
 
@@ -130,6 +142,14 @@ export function unsubLinksFromEnv(env: BroadcastEnv) {
     const l = await unsubscribeLinks(secrets, { baseUrl: env.UNSUB_BASE_URL, mailtoAddress: env.UNSUB_MAILTO }, { list: c.list_id, contactId: r.contact_id, campaign: c.id });
     return { unsubscribe_url: l.url, unsubscribe_mailto: l.mailto };
   };
+}
+
+/** 收件人代號（每期每人一張；測試信的編號 0 也簽）。沒設鑰匙＝undefined。 */
+export function refFromEnv(env: BroadcastEnv): RefFor | undefined {
+  // 現用鑰匙沒設或太短＝不簽（舊鑰匙只驗不簽；不能讓 REF_TOKEN_SECRET_PREVIOUS 遞補成簽章鑰匙）。
+  if ((env.REF_TOKEN_SECRET ?? '').trim().length < 16) return undefined;
+  const secrets = refSecrets(env.REF_TOKEN_SECRET, env.REF_TOKEN_SECRET_PREVIOUS);
+  return (c, r) => signRef(secrets, { campaign: c.id, contactId: r.contact_id });
 }
 
 /** 追蹤券（每位收件人、每個連結一張）。沒設鑰匙＝undefined：內容沒用到追蹤佔位就照常寄；用到了 personalize 會丟例外、這期暫停。 */
@@ -178,7 +198,7 @@ export function broadcastDeps(env: BroadcastEnv, wiring: BroadcastWiring = {}): 
     domain: env.MARKETING_DOMAIN.toLowerCase(),
     queue: env.BROADCAST as unknown as BroadcastDeps['queue'],
     config,
-    render: wiring.render ?? personalizeRender(unsubLinksFromEnv(env), trackFromEnv(env)),
+    render: wiring.render ?? personalizeRender(unsubLinksFromEnv(env), trackFromEnv(env), refFromEnv(env)),
     feedback: wiring.feedback,
     unsub: { secrets: unsubSecrets(env.UNSUB_TOKEN_SECRET, env.UNSUB_TOKEN_SECRET_PREVIOUS), baseUrl: env.UNSUB_BASE_URL, mailto: env.UNSUB_MAILTO },
     alert: wiring.alert ?? ((a) => (a.level === 'info' ? console.log : console.warn)('broadcast', a.level, a.code, a.campaign ?? '-', a.message)),

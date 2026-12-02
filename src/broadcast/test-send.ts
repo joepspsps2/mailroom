@@ -9,7 +9,7 @@ import type { Postman } from './postman.ts';
 
 export const MAX_TEST_RECIPIENTS = 10;
 const DEFAULT_PREFIX = '[Test] ';
-const SAMPLE = { email: 'reader@example.com', unsubscribe_url: 'https://example.com/unsubscribe/preview', unsubscribe_mailto: 'mailto:unsubscribe@example.com?subject=preview' };
+const SAMPLE = { email: 'reader@example.com', unsubscribe_url: 'https://example.com/unsubscribe/preview', unsubscribe_mailto: 'mailto:unsubscribe@example.com?subject=preview', recipient_ref: 'preview' };
 
 export interface TestSendDeps {
   postman: Postman;

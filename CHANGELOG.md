@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.4
+
+Nothing changes unless you set the new options or use the new placeholder.
+
+### New
+
+- **Recipient references** (`{{recipient_ref}}`, `REF_TOKEN_SECRET`, `REF_LOOKUP_TOKEN`, see `docs/recipient-ref.md`): a signed per-issue, per-recipient value for links to another service of yours, and `GET /v1/ref` for that service to resolve it to the issue and the reader. Test mail is signed with contact id 0 and resolves to `test: true`.
+- The pre-send check no longer requests URLs that contain a per-recipient placeholder (they have no value before sending).
+
 ## 0.3.3
 
 Nothing changes unless you set the new options; the default output is byte for byte as in 0.3.2.

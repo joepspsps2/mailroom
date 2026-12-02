@@ -199,6 +199,12 @@ export function compose(opts: ComposeOptions): ComposeResult {
       });
       return;
     }
+    // 網址裡有每人佔位（例 ?ref={{recipient_ref}}）：不改寫成追蹤轉址、不加 utm（連結表是全期共用的，轉址會把佔位原樣送出去）。
+    if (abs.includes('{{')) {
+      n.out = abs;
+      n.tu = abs;
+      return;
+    }
     const finalUrl = addUtm(abs, utm);
     const index = links.length + 1;
     links.push({ index, url: finalUrl, original: abs, text: plain(n.c).slice(0, 120) });

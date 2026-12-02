@@ -83,6 +83,7 @@ An unescaped `{{…}}` that is not one of the placeholders below fails the check
 | `{{unsubscribe_url}}` | the unsubscribe page URL (never rewritten) |
 | `{{unsubscribe_mailto}}` | a `mailto:` unsubscribe link (e.g. `mailto:unsub@example.com?subject=<token>`); only used in the `List-Unsubscribe` header, and only when `compose({ unsubscribeMailto: true })`. Then `personalize()` requires `unsubscribe_mailto` in the recipient data and throws if it is missing or not a plain `mailto:` link |
 | `{{web_url}}` | the web version of the issue (never rewritten) |
+| `{{recipient_ref}}` | a signed per-issue, per-recipient reference for links to another service of yours (e.g. `https://forms.example.com/s/feedback?ref={{recipient_ref}}`); see `docs/recipient-ref.md`. Only required when the content uses it |
 | `{{c:N}}` | the signature for link N (inside `https://t.example.com/c/{{c:N}}`) |
 | `{{o}}` | the signature for the open pixel (`https://t.example.com/o/{{o}}.gif`) |
 
@@ -109,7 +110,8 @@ const check = await preflight(issue, { template, webUrl });   // schedule only i
 Every `error` blocks scheduling. `warn` and `info` are recorded only. The result also carries `linksChecked` and `webChecked`:
 scheduling a real send requires `ok && linksChecked && webChecked` — offline mode (`checkLinks: false`) and a missing `webUrl`
 are errors (`links_unchecked`, `web_url_unchecked`), not warnings. Links and images are taken from the **final HTML**, so
-the template's footer is checked too, not only the article.
+the template's footer is checked too, not only the article. A URL that contains a per-recipient placeholder (for example
+`?ref={{recipient_ref}}`) is not requested: it has no real value before sending.
 
 | Code | Blocks when |
 |---|---|
