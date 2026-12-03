@@ -90,6 +90,32 @@ function scaleHtml(b: Block & { t: 'scale' }, c: Ctx, mb: string): string {
   return `<div style="margin:0 0 ${mb}">${rowsHtml.join('')}${labels}</div>`;
 }
 
+/** A paragraph that is nothing but one link (spaces around it allowed). */
+function soleLink(p: Block & { t: 'p' }): (Inline & { t: 'link' }) | null {
+  const xs = p.c.filter((x) => !(x.t === 'text' && x.v.trim() === ''));
+  if (xs.length !== 1 || xs[0].t !== 'link' || (xs[0].out ?? xs[0].href) === '') return null;
+  const words = (ns: Inline[]): string => ns.map((n) => (n.t === 'text' ? n.v : n.t === 'strong' || n.t === 'em' || n.t === 'link' ? words(n.c) : '')).join('');
+  return words(xs[0].c).trim() === '' ? null : xs[0]; // a button needs a visible label
+}
+
+/** Note: a lightly shaded box (link colour mixed with white; code background in dark mode) with smaller, muted text.
+ *  A paragraph that is only a link becomes a solid button in the link colour. */
+function noteHtml(b: Block & { t: 'note' }, c: Ctx, mb: string): string {
+  const base = rgbOf(c.theme.link);
+  const bg = base ? hexOf(tint(base, 0.08)) : c.theme.codeBg;
+  const f = `font-family:${c.theme.font}`;
+  const paras = b.c.map((p, i) => {
+    const gap = i === b.c.length - 1 ? '0' : '8px';
+    const l = base ? soleLink(p) : null; // the button colours need a hex link colour; otherwise it stays an ordinary link
+    if (!l) return `<p class="mr-muted" style="margin:0 0 ${gap};font-size:14px;line-height:1.7;${f};color:${c.theme.muted}">${inlines(p.c, c)}</p>`;
+    const label = l.c.map((n) => inlineHtml(n, c)).join('');
+    const { bg: btn, fg } = cellColours(c.theme.link, c.theme.text, 1);
+    // Space inside the button comes from a border in the button colour: Outlook for Windows ignores padding on links.
+    return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin:${i === 0 ? '0' : '4px'} 0 ${gap}"><tr><td align="center" bgcolor="${btn}" style="background:${btn};border-radius:20px"><a href="${escapeHtml(l.out ?? l.href)}" style="display:inline-block;border:8px solid ${btn};border-left-width:20px;border-right-width:20px;border-radius:20px;background:${btn};color:${fg};${f};font-size:14px;line-height:20px;font-weight:700;text-decoration:none">${label}</a></td></tr></table>`;
+  });
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;margin:0 0 ${mb}"><tr><td class="mr-code" bgcolor="${bg}" style="background:${bg};border-radius:8px;padding:10px 14px">${paras.join('')}</td></tr></table>`;
+}
+
 function imgHtml(src: string, alt: string, c: Ctx, inline = false): string {
   // imageWidth：給 Outlook for Windows 一個 width 屬性（它不吃 max-width，否則照原圖寬度顯示）；其他信箱仍以 max-width:100% 縮到螢幕寬。
   const w = inline ? undefined : c.theme.imageWidth; // 文中的小圖不套固定寬度
@@ -166,6 +192,8 @@ function blockHtml(b: Block, c: Ctx, last = false): string {
     }
     case 'scale':
       return scaleHtml(b, c, mb);
+    case 'note':
+      return noteHtml(b, c, mb);
     case 'embed':
       return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 ${mb}"><tr><td class="mr-code mr-bd" style="background:${c.theme.codeBg};border:1px solid ${c.theme.border};padding:14px 16px;font-size:15px;${T(c)}"><a class="mr-link" href="{{web_url}}" style="color:${c.theme.link}">${escapeHtml(c.labels.embedCard)}</a></td></tr></table>`;
   }
@@ -237,6 +265,8 @@ function blockText(b: Block, l: Labels, indent = ''): string {
       const ends = b.low || b.high ? `\n(${[b.low && `${inlineText(b.cells[0].c[0], l)} = ${b.low}`, b.high && `${inlineText(b.cells[b.cells.length - 1].c[0], l)} = ${b.high}`].filter(Boolean).join(', ')})` : '';
       return pad(b.cells.map((x) => inlineText(x, l)).join('\n') + ends);
     }
+    case 'note':
+      return pad(b.c.map((x) => inlinesText(x.c, l)).join('\n'));
     case 'embed':
       return pad(`${l.embedCard.replace(/\s*→\s*$/, '')}: {{web_url}}`);
   }

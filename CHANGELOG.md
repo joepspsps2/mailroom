@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.8
+
+Nothing changes unless you use the new block.
+
+### New
+
+- **Small notes** (```` ```note ```` fenced block, see `docs/composing.md`): a lightly shaded box with smaller, muted text for a short aside; a paragraph that is only a link becomes a button. Paragraphs only; anything else is an error (`bad_note`) and the block is shown as code.
+
 ## 0.3.7
 
 Nothing changes unless you use the new option.
