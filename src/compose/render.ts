@@ -93,7 +93,9 @@ function scaleHtml(b: Block & { t: 'scale' }, c: Ctx, mb: string): string {
 /** A paragraph that is nothing but one link (spaces around it allowed). */
 function soleLink(p: Block & { t: 'p' }): (Inline & { t: 'link' }) | null {
   const xs = p.c.filter((x) => !(x.t === 'text' && x.v.trim() === ''));
-  return xs.length === 1 && xs[0].t === 'link' && (xs[0].out ?? xs[0].href) !== '' ? xs[0] : null;
+  if (xs.length !== 1 || xs[0].t !== 'link' || (xs[0].out ?? xs[0].href) === '') return null;
+  const words = (ns: Inline[]): string => ns.map((n) => (n.t === 'text' ? n.v : n.t === 'strong' || n.t === 'em' || n.t === 'link' ? words(n.c) : '')).join('');
+  return words(xs[0].c).trim() === '' ? null : xs[0]; // a button needs a visible label
 }
 
 /** Note: a lightly shaded box (link colour mixed with white; code background in dark mode) with smaller, muted text.
@@ -104,7 +106,7 @@ function noteHtml(b: Block & { t: 'note' }, c: Ctx, mb: string): string {
   const f = `font-family:${c.theme.font}`;
   const paras = b.c.map((p, i) => {
     const gap = i === b.c.length - 1 ? '0' : '8px';
-    const l = soleLink(p);
+    const l = base ? soleLink(p) : null; // the button colours need a hex link colour; otherwise it stays an ordinary link
     if (!l) return `<p class="mr-muted" style="margin:0 0 ${gap};font-size:14px;line-height:1.7;${f};color:${c.theme.muted}">${inlines(p.c, c)}</p>`;
     const label = l.c.map((n) => inlineHtml(n, c)).join('');
     const { bg: btn, fg } = cellColours(c.theme.link, c.theme.text, 1);

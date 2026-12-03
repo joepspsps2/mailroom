@@ -118,13 +118,16 @@ The yearly survey is open. Tell us what to keep and what to change.
 ```
 ````
 
-- Inside: 1 to 6 paragraphs with ordinary inline markdown (bold, links). Headings, lists, quotes, images, code and tables
-  are not allowed; such a block is an error (`bad_note`) and is shown as code. An unclosed fence is never a note.
+- Inside: 1 to 6 paragraphs with ordinary inline markdown (bold, italics, links). Headings, lists, quotes, images, code
+  (also inline), tables, footnotes and tab indentation are not allowed, nor anything that is an error on its own; such a
+  block is an error (`bad_note`) and is shown as code. An unclosed fence is never a note.
 - The box colour is the link colour mixed with white (8 %); in dark mode the code background (`theme.dark.codeBg`). Text is
-  14 px in the muted colour. The button is the full link colour with white or dark text, whichever contrasts more; its
-  space comes from a border in the same colour, so Outlook for Windows (which ignores padding on links) shows it too.
+  14 px in the muted colour. The button is the link colour (moved toward lighter or darker only if needed for 4.5:1) with
+  white or dark text, whichever contrasts more; its space comes from a border in the same colour, so Outlook for Windows
+  (which ignores padding on links) shows it too. A link with no visible text, or a link colour that is not `#rgb`/`#rrggbb`,
+  stays an ordinary link instead of a button.
 - Links are ordinary body links: same checks, tracked unless the URL holds a per-recipient placeholder.
-- Plain text version: one line per paragraph; a button reads `Take the survey (url)`.
+- Plain text version: the paragraphs one after another (line breaks inside a paragraph kept); a button reads `Take the survey (url)`.
 
 ### Links, tracking and personalisation
 

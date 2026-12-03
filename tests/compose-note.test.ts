@@ -49,3 +49,26 @@ test('note: an HTML comment inside is hidden like in a paragraph, not leaked', (
   assert.deepEqual(c.problems.filter((p) => p.severity === 'error'), []);
   assert.ok(c.html.includes('Visible') && !c.html.includes(' hidden ') && !c.html.includes('&lt;!--'));
 });
+
+test('note: review cases — nested images, inline code, footnotes and reference definitions inside are bad_note', () => {
+  for (const body of ['**![logo](https://example.com/logo.png)**', '[![x](https://example.com/a.png)](https://example.com)', 'run `npm test`', 'a[^1]\n\n[^1]: b', 'a\n\n[x]: https://example.com\n\nb']) {
+    const c = compose({ ...opts, source: src(body) });
+    assert.ok(c.problems.some((p) => p.code === 'bad_note'), `bad_note for ${JSON.stringify(body)}`);
+    assert.ok(c.html.includes('<pre'));
+  }
+});
+
+test('note: a footnote defined outside does not leak into the note (indented second paragraph is fine)', () => {
+  const source = '---\ntitle: W\ndescription: d\n---\n\nText[^1].\n\n[^1]: A note.\n\n```note\nFirst.\n\n Second.\n```\n\nMore text.\n';
+  const c = compose({ ...opts, source });
+  assert.deepEqual(c.problems.filter((p) => p.severity === 'error'), []);
+  assert.ok(c.html.includes('Second.') && !c.html.includes('<pre'));
+});
+
+test('note: a link without visible text, or a non-hex link colour, is not a button', () => {
+  const c = compose({ ...opts, source: src('[<!-- x -->](https://example.com/a)') });
+  assert.ok(!/display:inline-block;border:8px/.test(c.html));
+  const t2 = createTemplate({ brandName: 'E', postalAddress: '1 Example Street', footerLines: [], theme: { link: 'rgb(255,255,255)' } });
+  const c2 = compose({ ...opts, template: t2, source: src('[Go](https://example.com/a)') });
+  assert.ok(!/display:inline-block;border:8px/.test(c2.html));
+});
