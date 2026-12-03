@@ -93,6 +93,8 @@ high: Extremely likely
   same checks; a URL that holds a per-recipient placeholder is not rewritten to a tracking redirect (see below), any other
   URL is tracked like every body link.
 - `range` (default `0-10`): 2 to 11 points, numbers 0–100, low to high.
+- `rows` (default `1`): `2` puts the first half of the buttons on one row and the rest under them in the same columns —
+  about twice the width per button on a phone (at least 4 points). The end labels then read `0 = low · 10 = high` under the rows.
 - `low`, `high` (optional): text without `{` `}`, at most 40 characters (escaped when rendered).
 - The URL may not contain a tracking placeholder (`{{c:…}}`); `{n}` is replaced only outside `{{…}}`.
 - Each number is dark or white, whichever contrasts more with its cell; a shade that cannot reach 4.5:1 is moved toward the

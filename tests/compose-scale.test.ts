@@ -93,3 +93,24 @@ test('scale: a plain code fence with another info string is unchanged', () => {
   assert.ok(c.html.includes('<pre'));
   assert.ok(!c.html.includes('mr-scale'));
 });
+
+test('scale rows: 2 — first half on the first row, the rest underneath in the same columns, end labels name their numbers', () => {
+  const c = compose({ source: src(`${BODY}\nrows: 2`), template, issue: 'r2', siteBase: 'https://example.com' });
+  assert.deepEqual(c.problems.filter((p) => p.severity === 'error'), []);
+  const rows = c.html.split('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed').slice(1);
+  assert.equal(rows.length, 2);
+  const nums = (h: string) => [...h.matchAll(/class="mr-scale"[^>]*>(\d+)</g)].map((m) => m[1]);
+  assert.deepEqual(nums(rows[0]), ['0', '1', '2', '3', '4', '5']);
+  assert.deepEqual(nums(rows[1].split('</table>')[0]), ['6', '7', '8', '9', '10']);
+  assert.equal((rows[1].split('</table>')[0].match(/<td /g) ?? []).length, 6, 'same column count, padded with an empty cell');
+  assert.ok(c.html.includes('0 = Not at all likely　·　10 = Extremely likely'));
+  assert.equal([...c.html.matchAll(/class="mr-scale"/g)].length, 11);
+  assert.match(c.text, /\(0 = Not at all likely, 10 = Extremely likely\)/);
+  for (const [body, why] of [['url: https://example.com/?n={n}\nrows: 3', /1 or 2/], ['url: https://example.com/?n={n}\nrange: 1-3\nrows: 2', /at least 4/]] as const) {
+    const r = parseScale(body);
+    assert.equal(typeof r, 'string');
+    assert.match(r as string, why);
+  }
+  const one = parseScale('url: https://example.com/?n={n}\nrows: 1');
+  assert.ok(typeof one !== 'string' && one.rows === undefined);
+});

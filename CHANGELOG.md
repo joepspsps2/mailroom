@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.7
+
+Nothing changes unless you use the new option.
+
+### New
+
+- **Score buttons on two rows** (`rows: 2` in a `scale` block): the first half of the buttons on one row and the rest under them in the same columns, so each button is about twice as wide on a phone. The end labels then name their numbers (`0 = … · 10 = …`).
+
 ## 0.3.6
 
 Nothing changes unless you use the new block.

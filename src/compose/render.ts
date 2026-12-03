@@ -56,21 +56,35 @@ function cellColours(link: string, text: string, t: number): { bg: string; fg: s
 /** Score buttons: one full-width row, the link colour from light (low) to full (high); dark text on light cells, white on dark. */
 function scaleHtml(b: Block & { t: 'scale' }, c: Ctx, mb: string): string {
   const n = b.cells.length;
-  const tds = b.cells
-    .map((l, i) => {
-      const { bg, fg } = cellColours(c.theme.link, c.theme.text, 0.18 + (0.82 * i) / (n - 1));
-      const href = l.out ?? l.href;
-      const label = l.c.map((x) => (x.t === 'text' ? escapeHtml(x.v) : '')).join('');
-      const size = label.length >= 3 ? 12 : 16; // three-digit numbers stay on one line in narrow cells
-      // Colour on the cell as well as on the link: Outlook for Windows ignores padding and background on <a>.
-      const inner = href === '' ? label : `<a class="mr-scale" href="${escapeHtml(href)}" style="display:block;padding:12px 0;background:${bg};color:${fg};font-family:${c.theme.font};font-size:${size}px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none;white-space:nowrap;border-radius:4px">${label}</a>`;
-      return `<td align="center" bgcolor="${bg}" style="background:${bg};border:2px solid ${c.theme.card};border-radius:6px;padding:0">${inner}</td>`;
-    })
-    .join('');
-  const labels = b.low || b.high
-    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px"><tr><td class="mr-muted" style="font-size:13px;line-height:1.4;color:${c.theme.muted};text-align:left;font-family:${c.theme.font}">${escapeHtml(b.low ?? '')}</td><td class="mr-muted" style="font-size:13px;line-height:1.4;color:${c.theme.muted};text-align:right;font-family:${c.theme.font}">${escapeHtml(b.high ?? '')}</td></tr></table>`
-    : '';
-  return `<div style="margin:0 0 ${mb}"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;border-collapse:separate"><tr>${tds}</tr></table>${labels}</div>`;
+  const cell = (l: Inline & { t: 'link' }, i: number) => {
+    const { bg, fg } = cellColours(c.theme.link, c.theme.text, 0.18 + (0.82 * i) / (n - 1));
+    const href = l.out ?? l.href;
+    const label = l.c.map((x) => (x.t === 'text' ? escapeHtml(x.v) : '')).join('');
+    const size = label.length >= 3 ? 12 : 16; // three-digit numbers stay on one line in narrow cells
+    // Colour on the cell as well as on the link: Outlook for Windows ignores padding and background on <a>.
+    const inner = href === '' ? label : `<a class="mr-scale" href="${escapeHtml(href)}" style="display:block;padding:12px 0;background:${bg};color:${fg};font-family:${c.theme.font};font-size:${size}px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none;white-space:nowrap;border-radius:4px">${label}</a>`;
+    return `<td align="center" bgcolor="${bg}" style="background:${bg};border:2px solid ${c.theme.card};border-radius:6px;padding:0">${inner}</td>`;
+  };
+  // rows: 2 → the first ceil(n/2) buttons on the first row, the rest under them in the same columns (bigger targets on phones).
+  const perRow = b.rows === 2 ? Math.ceil(n / 2) : n;
+  const rowsHtml: string[] = [];
+  for (let start = 0; start < n; start += perRow) {
+    const tds = b.cells.slice(start, start + perRow).map((l, k) => cell(l, start + k));
+    while (tds.length < perRow) tds.push('<td style="border:2px solid transparent;padding:0">&nbsp;</td>');
+    rowsHtml.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;border-collapse:separate${start ? ';margin-top:2px' : ''}"><tr>${tds.join('')}</tr></table>`);
+  }
+  const muted = `font-size:13px;line-height:1.4;color:${c.theme.muted};font-family:${c.theme.font}`;
+  const first = escapeHtml(b.cells[0].c.map((x) => (x.t === 'text' ? x.v : '')).join(''));
+  const last = escapeHtml(b.cells[n - 1].c.map((x) => (x.t === 'text' ? x.v : '')).join(''));
+  let labels = '';
+  if ((b.low || b.high) && b.rows === 2) {
+    // Two rows: the ends are no longer at the left and right edge of one row, so say which number each label belongs to.
+    const parts = [b.low ? `${first} = ${escapeHtml(b.low)}` : '', b.high ? `${last} = ${escapeHtml(b.high)}` : ''].filter(Boolean).join('　·　');
+    labels = `<p class="mr-muted" style="margin:6px 0 0;text-align:center;${muted}">${parts}</p>`;
+  } else if (b.low || b.high) {
+    labels = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px"><tr><td class="mr-muted" style="${muted};text-align:left">${escapeHtml(b.low ?? '')}</td><td class="mr-muted" style="${muted};text-align:right">${escapeHtml(b.high ?? '')}</td></tr></table>`;
+  }
+  return `<div style="margin:0 0 ${mb}">${rowsHtml.join('')}${labels}</div>`;
 }
 
 function imgHtml(src: string, alt: string, c: Ctx, inline = false): string {
