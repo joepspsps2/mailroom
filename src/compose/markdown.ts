@@ -29,7 +29,9 @@ export type Block =
   | { t: 'image'; src: string; alt: string; link?: Inline & { t: 'link' } }
   | { t: 'embed' }
   /** A row of score buttons from a ```scale fence (see docs/composing.md). */
-  | { t: 'scale'; cells: (Inline & { t: 'link' })[]; low?: string; high?: string; /** 1 (default) or 2 rows of buttons. */ rows?: 2 };
+  | { t: 'scale'; cells: (Inline & { t: 'link' })[]; low?: string; high?: string; /** 1 (default) or 2 rows of buttons. */ rows?: 2 }
+  /** A small shaded box from a ```note fence (see docs/composing.md): paragraphs only; a paragraph that is only a link is a button. */
+  | { t: 'note'; c: (Block & { t: 'p' })[] };
 
 export interface Parsed {
   blocks: Block[];
@@ -769,6 +771,16 @@ export function parseScale(body: string): (Block & { t: 'scale' }) | string {
   return { t: 'scale', cells, ...(rowsRaw === '2' ? { rows: 2 as const } : {}), ...(kv.get('low') ? { low: kv.get('low') } : {}), ...(kv.get('high') ? { high: kv.get('high') } : {}) };
 }
 
+/** ```note block body: paragraphs only (no headings, lists, quotes, images, code, tables), 1 to 6 of them. Returns why it is invalid, or ''. */
+function noteProblem(bs: Block[]): string {
+  if (bs.length === 0) return 'empty';
+  if (bs.length > 6) return 'at most 6 paragraphs';
+  const bad = bs.find((b) => b.t !== 'p');
+  if (bad) return `only paragraphs are allowed inside (found ${bad.t === 'h' ? 'a heading' : bad.t === 'list' ? 'a list' : bad.t === 'quote' ? 'a quote' : bad.t === 'code' ? 'code' : bad.t === 'table' ? 'a table' : bad.t === 'image' ? 'an image' : bad.t === 'hr' ? 'a rule' : 'another block'})`;
+  for (const b of bs) if (b.t === 'p' && b.c.some((x) => x.t === 'image')) return 'no images inside';
+  return '';
+}
+
 function fenceOpen(line: string): Fence | null {
   const m = line.match(/^( {0,3})(`{3,}|~{3,})(.*)$/);
   if (!m || (m[2][0] === '`' && m[3].includes('`'))) return null;
@@ -1006,9 +1018,19 @@ function parseBlocks(lines: string[], ctx: Ctx, col = 0, restrictFirst = false):
       // 沒收尾的程式碼框：網站上它會把後面整段都變成程式碼，所以記 error
       if (!closed) ctx.problems.push({ code: 'unclosed_fence', severity: 'error', message: '程式碼框（```）沒有收尾，後面的內容會被吃掉', where: clip(line) });
       const v = body.join('\n');
-      ctx.inCode += marks(v);
       // 圖表（mermaid）信裡畫不出來：換成「到網站看」連結卡
       const kind = fence.info.split(/\s+/)[0].toLowerCase();
+      // ```note：裡面是一般段落（不是程式碼），所以先用草稿帳試解析，合格才用正式帳再解析一次（註解、連結定義照常記帳）。
+      if (kind === 'note' && closed) {
+        const why = noteProblem(parseBlocks(body, scratch()).blocks);
+        if (!why) {
+          const r = parseBlocks(body, ctx);
+          blocks.push({ t: 'note', c: r.blocks as (Block & { t: 'p' })[] });
+          continue;
+        }
+        ctx.problems.push({ code: 'bad_note', severity: 'error', message: `note block: ${why}`, where: clip(line) });
+      }
+      ctx.inCode += marks(v);
       if (kind === 'mermaid') blocks.push({ t: 'embed' });
       else if (kind === 'scale' && closed) {
         const sc = parseScale(v);

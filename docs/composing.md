@@ -105,6 +105,27 @@ high: Extremely likely
 - Plain text version: one line per button (`3 (url)`), then `(0 = low, 10 = high)`.
 - Phones: the row keeps all cells on one line (`table-layout:fixed`); at 375 px eleven cells are about 28 px wide each.
 
+### Small notes (`note` block)
+
+A fenced block with the info string `note` becomes a lightly shaded box with smaller, muted text — for a short aside such
+as "move this mail to your main inbox" or "our yearly survey is open". A paragraph that is only one link becomes a button.
+
+````markdown
+```note
+The yearly survey is open. Tell us what to keep and what to change.
+
+[Take the survey](https://forms.example.com/s/yearly?ref={{recipient_ref}})
+```
+````
+
+- Inside: 1 to 6 paragraphs with ordinary inline markdown (bold, links). Headings, lists, quotes, images, code and tables
+  are not allowed; such a block is an error (`bad_note`) and is shown as code. An unclosed fence is never a note.
+- The box colour is the link colour mixed with white (8 %); in dark mode the code background (`theme.dark.codeBg`). Text is
+  14 px in the muted colour. The button is the full link colour with white or dark text, whichever contrasts more; its
+  space comes from a border in the same colour, so Outlook for Windows (which ignores padding on links) shows it too.
+- Links are ordinary body links: same checks, tracked unless the URL holds a per-recipient placeholder.
+- Plain text version: one line per paragraph; a button reads `Take the survey (url)`.
+
 ### Links, tracking and personalisation
 
 | Placeholder | Filled by `personalize()` with |

@@ -106,7 +106,7 @@ function walk(blocks: Block[], visit: (n: Inline) => void): void {
   };
   for (const b of blocks) {
     if (b.t === 'p' || b.t === 'h') inl(b.c);
-    else if (b.t === 'quote') walk(b.c, visit);
+    else if (b.t === 'quote' || b.t === 'note') walk(b.c, visit);
     else if (b.t === 'list') for (const it of b.items) walk(it, visit);
     else if (b.t === 'table') {
       for (const c of b.head) inl(c);
@@ -262,7 +262,7 @@ function flatBlocks(blocks: Block[]): Block[] {
   const out: Block[] = [];
   for (const b of blocks) {
     out.push(b);
-    if (b.t === 'quote') out.push(...flatBlocks(b.c));
+    if (b.t === 'quote' || b.t === 'note') out.push(...flatBlocks(b.c));
     else if (b.t === 'list') for (const it of b.items) out.push(...flatBlocks(it));
   }
   return out;
@@ -289,7 +289,7 @@ function checkOutputForComments(blocks: Block[], parts: { subject: string; prehe
     for (const b of bs) {
       if (b.t === 'code') b.v = '';
       else if (b.t === 'p' || b.t === 'h') inl(b.c);
-      else if (b.t === 'quote') mask(b.c);
+      else if (b.t === 'quote' || b.t === 'note') mask(b.c);
       else if (b.t === 'list') for (const it of b.items) mask(it);
       else if (b.t === 'table') {
         for (const c of b.head) inl(c);
