@@ -29,7 +29,7 @@ export type Block =
   | { t: 'image'; src: string; alt: string; link?: Inline & { t: 'link' } }
   | { t: 'embed' }
   /** A row of score buttons from a ```scale fence (see docs/composing.md). */
-  | { t: 'scale'; cells: (Inline & { t: 'link' })[]; low?: string; high?: string };
+  | { t: 'scale'; cells: (Inline & { t: 'link' })[]; low?: string; high?: string; /** 1 (default) or 2 rows of buttons. */ rows?: 2 };
 
 export interface Parsed {
   blocks: Block[];
@@ -731,8 +731,8 @@ export function parseScale(body: string): (Block & { t: 'scale' }) | string {
   for (const raw of body.split('\n')) {
     const line = raw.trim();
     if (line === '') continue;
-    const m = /^(url|range|low|high)\s*:\s*(.*)$/i.exec(line);
-    if (!m) return `cannot read the line "${line.slice(0, 40)}" (use url:, range:, low:, high:)`;
+    const m = /^(url|range|low|high|rows)\s*:\s*(.*)$/i.exec(line);
+    if (!m) return `cannot read the line "${line.slice(0, 40)}" (use url:, range:, low:, high:, rows:)`;
     const k = m[1].toLowerCase();
     if (kv.has(k)) return `${k}: given twice`;
     kv.set(k, m[2].trim());
@@ -761,9 +761,12 @@ export function parseScale(body: string): (Block & { t: 'scale' }) | string {
     // Labels are escaped when rendered; only braces (placeholder syntax) are refused. Length counts characters, not UTF-16 units.
     if (t !== undefined && ([...t].length > 40 || /[{}]/.test(t))) return `${k}: plain text without { }, at most 40 characters`;
   }
+  const rowsRaw = kv.get('rows') ?? '1';
+  if (rowsRaw !== '1' && rowsRaw !== '2') return 'rows: 1 or 2';
+  if (rowsRaw === '2' && to - from + 1 < 4) return 'rows: 2 needs at least 4 points';
   const cells: (Inline & { t: 'link' })[] = [];
   for (let n = from; n <= to; n++) cells.push({ t: 'link', href: at(n), c: [{ t: 'text', v: String(n) }] });
-  return { t: 'scale', cells, ...(kv.get('low') ? { low: kv.get('low') } : {}), ...(kv.get('high') ? { high: kv.get('high') } : {}) };
+  return { t: 'scale', cells, ...(rowsRaw === '2' ? { rows: 2 as const } : {}), ...(kv.get('low') ? { low: kv.get('low') } : {}), ...(kv.get('high') ? { high: kv.get('high') } : {}) };
 }
 
 function fenceOpen(line: string): Fence | null {
