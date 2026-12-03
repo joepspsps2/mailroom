@@ -63,16 +63,19 @@ function scaleHtml(b: Block & { t: 'scale' }, c: Ctx, mb: string): string {
     const size = label.length >= 3 ? 12 : 16; // three-digit numbers stay on one line in narrow cells
     // Colour on the cell as well as on the link: Outlook for Windows ignores padding and background on <a>.
     const inner = href === '' ? label : `<a class="mr-scale" href="${escapeHtml(href)}" style="display:block;padding:12px 0;background:${bg};color:${fg};font-family:${c.theme.font};font-size:${size}px;font-weight:700;line-height:1.2;text-align:center;text-decoration:none;white-space:nowrap;border-radius:4px">${label}</a>`;
-    return `<td align="center" bgcolor="${bg}" style="background:${bg};border:2px solid ${c.theme.card};border-radius:6px;padding:0">${inner}</td>`;
+    // Gaps between buttons come from cellspacing (no light border that would show in dark mode).
+    return `<td align="center" bgcolor="${bg}" style="background:${bg};border-radius:6px;padding:0">${inner}</td>`;
   };
   // rows: 2 → the first ceil(n/2) buttons on the first row, the rest under them in the same columns (bigger targets on phones).
   const perRow = b.rows === 2 ? Math.ceil(n / 2) : n;
-  const rowsHtml: string[] = [];
+  // One table for all rows, so the second row uses the same columns as the first.
+  const trs: string[] = [];
   for (let start = 0; start < n; start += perRow) {
     const tds = b.cells.slice(start, start + perRow).map((l, k) => cell(l, start + k));
-    while (tds.length < perRow) tds.push('<td style="border:2px solid transparent;padding:0">&nbsp;</td>');
-    rowsHtml.push(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed;border-collapse:separate${start ? ';margin-top:2px' : ''}"><tr>${tds.join('')}</tr></table>`);
+    while (tds.length < perRow) tds.push('<td style="padding:0">&nbsp;</td>');
+    trs.push(`<tr>${tds.join('')}</tr>`);
   }
+  const rowsHtml = [`<table role="presentation" width="100%" cellpadding="0" cellspacing="4" border="0" style="table-layout:fixed;border-collapse:separate">${trs.join('')}</table>`];
   const muted = `font-size:13px;line-height:1.4;color:${c.theme.muted};font-family:${c.theme.font}`;
   const first = escapeHtml(b.cells[0].c.map((x) => (x.t === 'text' ? x.v : '')).join(''));
   const last = escapeHtml(b.cells[n - 1].c.map((x) => (x.t === 'text' ? x.v : '')).join(''));

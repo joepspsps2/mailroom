@@ -97,12 +97,17 @@ test('scale: a plain code fence with another info string is unchanged', () => {
 test('scale rows: 2 — first half on the first row, the rest underneath in the same columns, end labels name their numbers', () => {
   const c = compose({ source: src(`${BODY}\nrows: 2`), template, issue: 'r2', siteBase: 'https://example.com' });
   assert.deepEqual(c.problems.filter((p) => p.severity === 'error'), []);
-  const rows = c.html.split('<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed').slice(1);
-  assert.equal(rows.length, 2);
+  const rows = c.html.split('<table role="presentation" width="100%" cellpadding="0" cellspacing="4" border="0" style="table-layout:fixed')[1].split('</table>')[0].split('<tr>').slice(1);
+  assert.equal(rows.length, 2, 'both rows in one table (shared columns)');
   const nums = (h: string) => [...h.matchAll(/class="mr-scale"[^>]*>(\d+)</g)].map((m) => m[1]);
   assert.deepEqual(nums(rows[0]), ['0', '1', '2', '3', '4', '5']);
-  assert.deepEqual(nums(rows[1].split('</table>')[0]), ['6', '7', '8', '9', '10']);
-  assert.equal((rows[1].split('</table>')[0].match(/<td /g) ?? []).length, 6, 'same column count, padded with an empty cell');
+  assert.deepEqual(nums(rows[1]), ['6', '7', '8', '9', '10']);
+  assert.equal((rows[1].match(/<td /g) ?? []).length, 6, 'same column count, padded with an empty cell');
+  const four = compose({ source: src('url: https://example.com/?n={n}\nrange: 1-4\nrows: 2\nhigh: A < B & C'), template, issue: 'r4', siteBase: 'https://example.com' });
+  const fourRows = four.html.split('cellspacing="4"')[1].split('</table>')[0].split('<tr>').slice(1);
+  assert.deepEqual(fourRows.map((r) => (r.match(/<td /g) ?? []).length), [2, 2], 'four points = 2 + 2, no padding');
+  assert.ok(!fourRows.join('').includes('&nbsp;'));
+  assert.ok(four.html.includes('>4 = A &lt; B &amp; C</p>'), 'one label only, escaped, no separator');
   assert.ok(c.html.includes('0 = Not at all likely　·　10 = Extremely likely'));
   assert.equal([...c.html.matchAll(/class="mr-scale"/g)].length, 11);
   assert.match(c.text, /\(0 = Not at all likely, 10 = Extremely likely\)/);

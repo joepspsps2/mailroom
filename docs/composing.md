@@ -76,7 +76,7 @@ An unescaped `{{…}}` that is not one of the placeholders below fails the check
 
 ### Score buttons (`scale` block)
 
-A fenced block with the info string `scale` becomes one full-width row of buttons, for example the 0–10 question of a
+A fenced block with the info string `scale` becomes a full-width row of buttons (two rows with `rows: 2`), for example the 0–10 question of a
 survey. The cells use the theme's link colour, from light (lowest) to full (highest), with the number on each cell; the
 optional labels sit under the two ends.
 
