@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.9
+
+No configuration change is needed. Newsletters behave differently in the three ways below; transactional mail is unchanged.
+
+### Changed
+
+- **Test mail is left out of reconciliation**: provider events of test mail are no longer counted when checking that nobody received an issue twice. The check on real recipients is unchanged.
+- **An issue pauses after three unknown outcomes in a row** (`uncertainStreak`, default 3, at most 20; reason `brake:uncertain_streak`). Recipients not yet handed over stay unsent and continue after a resume.
+- **Red and yellow newsletter alerts are sent to `UNSUB_ALERT_WEBHOOK`** when it is set (before: log only). One message per pause; see `docs/broadcast.md`. A repeating per-minute error is announced once.
+
 ## 0.3.8
 
 Nothing changes unless you use the new block.

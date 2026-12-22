@@ -1,4 +1,4 @@
-// 告警出口：讀者要求退訂卻沒退成時，把「誰、哪張券」送給人工。通用 webhook（POST JSON），不綁任何服務；網址與口令由設定注入。
+// 告警出口：讀者要求退訂卻沒退成時，把「誰、哪張券」送給人工；群發暫停、煞車時通知人。通用 webhook（POST JSON），不綁任何服務；網址與口令由設定注入。
 // 不 import cloudflare:*。沒設網址時照樣把內容寫進 log（Worker 的 log 只有帳號擁有者看得到；完整券不進 log），並在啟動時警告。
 
 export type AlertEvent = 'unsub_mail_no_token' | 'unsub_token_invalid' | 'unsub_write_failed' | 'unsub_alerts_suppressed';
@@ -74,8 +74,14 @@ export async function sendAlert(cfg: AlertConfig, payload: AlertPayload, now: ()
     console.error('unsub alert rate limited', payload.via ?? 'mail');
     return false;
   }
+  return post(cfg, body, 'unsub alert');
+}
+
+/** 送一則 JSON 到告警 webhook。永遠不丟錯；回傳有沒有送出。log 不放網址（網址本身可能就是口令）。 */
+async function post(cfg: AlertConfig, body: unknown, label: string): Promise<boolean> {
+  if (!cfg.url) return false;
   if (!/^https:\/\/[^\s]+$/i.test(cfg.url)) {
-    console.error('unsub alert webhook must be https');
+    console.error(`${label} webhook must be https`);
     return false;
   }
   try {
@@ -85,12 +91,29 @@ export async function sendAlert(cfg: AlertConfig, payload: AlertPayload, now: ()
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) console.error('unsub alert webhook status', res.status);
+    if (!res.ok) console.error(`${label} webhook status`, res.status);
     return res.ok;
   } catch (e) {
-    console.error('unsub alert webhook failed', e instanceof Error ? e.message : 'unknown');
+    console.error(`${label} webhook failed`, e instanceof Error ? e.message : 'unknown');
     return false;
   }
+}
+
+export interface BroadcastAlertPayload { level: 'red' | 'yellow'; code: string; campaign?: string; text: string }
+
+/** 每次暫停只通知一次，掉了就沒人知道，所以沒送成會再試（共 3 次）。 */
+const BROADCAST_ALERT_TRIES = 3;
+
+/** 群發的暫停、煞車、開寄被擋。呼叫端負責同一件事只叫一次。永遠不丟錯。 */
+export async function sendBroadcastAlert(cfg: AlertConfig, p: BroadcastAlertPayload, now: () => Date = () => new Date(), sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<boolean> {
+  if (!cfg.url) return false;
+  const text = clean(p.text, 1500) ?? '';
+  const body = { event: `broadcast_${p.code}`, at: now().toISOString(), level: p.level, campaign: p.campaign, text, content: text };
+  for (let i = 0; i < BROADCAST_ALERT_TRIES; i++) {
+    if (i > 0) await sleep(1000 * i);
+    if (await post(cfg, body, 'broadcast alert')) return true;
+  }
+  return false;
 }
 
 /**
