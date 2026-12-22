@@ -44,6 +44,8 @@ export interface BroadcastConfig {
   maxAttempts: number;
   /** 最近連續這麼多位都被郵差永久拒收（中間沒有寄成功的）→ 暫停本期（多半是設定問題）。 */
   permanentStreak: number;
+  /** 最近連續這麼多位都不知道有沒有寄出（uncertain，中間沒有明確結果的）→ 暫停本期（多半是郵差那邊故障）。 */
+  uncertainStreak: number;
   /** 郵差回限流時，那一封幾秒後再試。 */
   throttleRetrySeconds: number;
   /** 「今天」的時差（小時），每日上限以這個日期換日。 */
@@ -85,6 +87,7 @@ export const DEFAULT_BROADCAST_CONFIG: Readonly<BroadcastConfig> = Object.freeze
   stallMinutes: 30,
   maxAttempts: 3,
   permanentStreak: 5,
+  uncertainStreak: 3,
   throttleRetrySeconds: 30,
   utcOffsetHours: 8,
   limitsRefreshMinutes: 60,
@@ -97,7 +100,7 @@ export const DEFAULT_BROADCAST_CONFIG: Readonly<BroadcastConfig> = Object.freeze
 
 const SITE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 /** 「下限」類設定的上限：設太大等於把那道煞車關掉，超過就當寫錯、用預設值（並在 log 留一行）。 */
-const MAX_VALUE: Partial<Record<keyof BroadcastConfig, number>> = { domainMinComplaints: 10, waveGateMinSent: 100, startGraceMinutes: 2880 };
+const MAX_VALUE: Partial<Record<keyof BroadcastConfig, number>> = { domainMinComplaints: 10, waveGateMinSent: 100, startGraceMinutes: 2880, uncertainStreak: 20 };
 
 /**
  * 合併設定：只收「型別對、數值合理」的欄位，其他一律用預設值（寫錯不能變成「不設防」）。

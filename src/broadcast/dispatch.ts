@@ -8,6 +8,7 @@
 // 4. 期的狀態不是 sending（暫停、取消）時一封都不交郵差。
 
 import { localDay, parseAddress, suppressedReason } from '../core.ts';
+import { scrubEmails } from '../export.ts';
 import type { ListDb } from '../lists.ts';
 import { checkAudience, EXTRA_HEADER, getCampaign, type Audience, type CampaignRow } from './campaigns.ts';
 import { resolveConfig, type BroadcastConfig } from './config.ts';
@@ -42,7 +43,7 @@ export interface BroadcastDeps {
   render: Render;
   queue?: BroadcastQueue;
   config?: Partial<BroadcastConfig> | string;
-  /** 煞車、暫停、寄完等通知交給誰（告警出口由部署端決定，引擎不自己發）。 */
+  /** 煞車、暫停、寄完等通知交給誰。Worker 端預設接到告警 webhook（worker.ts）；自己組 deps 的人自己決定。 */
   alert?: (a: Alert) => void | Promise<void>;
   feedback?: IngestOptions['feedback'];
   /** 歡迎信的退訂連結設定（與退訂模組同一組鑰匙）。沒給＝歡迎信一律不寄（沒有退訂連結的信不出去）。 */
@@ -58,6 +59,9 @@ const STALE_SENDING_MS = 2 * 60_000;
 const QUEUE_CHUNK = 100;
 
 interface Ctx { deps: BroadcastDeps; cfg: BroadcastConfig; now: Date; iso: string; report: TickReport }
+
+/** 錯誤訊息放進暫停原因與告警前：先遮信箱再截長（先截會留下認不出來的半截信箱）。 */
+const errorText = (e: unknown, max: number): string => (e instanceof Error ? String(scrubEmails(e.message)).slice(0, max) : 'unknown');
 
 const minutesAgo = (now: Date, m: number) => new Date(now.getTime() - m * 60_000).toISOString();
 
@@ -435,6 +439,14 @@ async function processSending(ctx: Ctx, c: CampaignRow, budget: Budget, throttle
   }
 }
 
+function hasTickError(c: CampaignRow): boolean {
+  try {
+    return (JSON.parse(c.counts ?? '{}') as { tickError?: unknown }).tickError === true;
+  } catch {
+    return false;
+  }
+}
+
 /** 每分鐘一次。回這一輪做了什麼。 */
 export async function tick(deps: BroadcastDeps): Promise<TickReport> {
   const cfg = resolveConfig(deps.config);
@@ -504,9 +516,13 @@ export async function tick(deps: BroadcastDeps): Promise<TickReport> {
   for (const c of await sending()) {
     try {
       await processSending(ctx, c, budget, throttle);
+      if (hasTickError(c)) await setCounts(db, c.id, 'tickError', false, ctx.iso);
     } catch (e) {
       console.error('broadcast tick failed for campaign', c.id, e instanceof Error ? e.message : 'unknown');
-      await emitAlert(ctx, { level: 'red', code: 'tick_error', campaign: c.id, message: `campaign ${c.id} tick error: ${e instanceof Error ? e.message.slice(0, 200) : 'unknown'}` });
+      // 每分鐘都會再試、再錯：同一段故障只通知一次，跑成功一輪後才重新算。記不下來就照樣通知。
+      if (hasTickError(c)) continue;
+      await setCounts(db, c.id, 'tickError', true, ctx.iso).catch(() => console.error('tick error mark failed', c.id));
+      await emitAlert(ctx, { level: 'red', code: 'tick_error', campaign: c.id, message: `campaign ${c.id} tick error: ${errorText(e, 200)}` });
     }
   }
   return ctx.report;
@@ -586,6 +602,20 @@ async function ledgerSend(ctx: Pick<Ctx, 'deps' | 'cfg' | 'now'>, c: CampaignRow
   const error = `${postman.name} ${out.kind} ${out.error}`.slice(0, 200);
   await db.prepare("UPDATE messages SET status = 'failed', route = ?, error = ?, updated_at = ? WHERE id = ?").bind(postman.name, error, done, claimed.id).run();
   return { kind: 'failed', messageId: claimed.id, postman: out.kind, error };
+}
+
+type OutcomeState = 'done' | 'failed' | 'uncertain';
+
+/** 這期最近 n 位有結果的收件人是不是全都符合條件（不滿 n 位＝不是）。跳過的人（退訂、拒收）沒交給郵差，不算在內。 */
+async function lastOutcomesAll(db: ListDb, campaignId: string, n: number, match: (x: { state: string; error: string | null }) => boolean, states: readonly OutcomeState[] = ['done', 'failed', 'uncertain']): Promise<boolean> {
+  const limit = Math.ceil(n);
+  const rows = (
+    await db
+      .prepare(`SELECT state, error FROM campaign_recipients WHERE campaign_id = ? AND state IN (${states.map(() => '?').join(', ')}) ORDER BY done_at DESC LIMIT ?`)
+      .bind(campaignId, ...states, limit)
+      .all<{ state: string; error: string | null }>()
+  ).results;
+  return rows.length >= limit && rows.every(match);
 }
 
 /** 處理一則 Queue 訊息。回 ack（處理完、不要再送）或 retry（幾秒後再送）。 */
@@ -680,7 +710,7 @@ export async function consume(deps: BroadcastDeps, body: unknown): Promise<Consu
   } catch (e) {
     await refund();
     await backToPlanned();
-    await brake(ctx, c.id, `render_error:${e instanceof Error ? e.message.slice(0, 120) : 'unknown'}`);
+    await brake(ctx, c.id, `render_error:${errorText(e, 120)}`);
     return ack('render_error');
   }
 
@@ -700,6 +730,8 @@ export async function consume(deps: BroadcastDeps, body: unknown): Promise<Consu
       await setState('uncertain', { messageId: out.messageId, error: 'unknown whether the provider accepted it' });
       await progress();
       await emitAlert(ctx, { level: 'yellow', code: 'uncertain', campaign: c.id, message: `campaign ${c.id}: one recipient marked uncertain (not re-sent automatically)` });
+      // 一封接一封都不知道結果，多半是郵差那邊故障：停下來，不要讓整份名單都變成要人工判定。
+      if (await lastOutcomesAll(db, c.id, cfg.uncertainStreak, (x) => x.state === 'uncertain')) await brake(ctx, c.id, `brake:uncertain_streak:${cfg.uncertainStreak}`);
       return ack('uncertain');
     case 'rejected':
       await refund();
@@ -736,8 +768,7 @@ export async function consume(deps: BroadcastDeps, body: unknown): Promise<Consu
       await progress();
       if (out.postman === 'permanent') {
         // 一封接一封都被郵差永久拒收（例：寄件身分沒驗證、沙盒裡收件人沒驗證）多半是設定問題，不是讀者的問題：停下來查，不要把整份名單逐一記失敗。
-        const recent = (await db.prepare("SELECT state, error FROM campaign_recipients WHERE campaign_id = ? AND state IN ('done', 'failed') ORDER BY done_at DESC LIMIT ?").bind(c.id, cfg.permanentStreak).all<{ state: string; error: string | null }>()).results;
-        if (recent.length >= cfg.permanentStreak && recent.every((x) => x.state === 'failed' && / permanent /.test(` ${x.error ?? ''} `))) {
+        if (await lastOutcomesAll(db, c.id, cfg.permanentStreak, (x) => x.state === 'failed' && / permanent /.test(` ${x.error ?? ''} `), ['done', 'failed'])) {
           await brake(ctx, c.id, `brake:permanent_streak:${cfg.permanentStreak}`);
         }
       }

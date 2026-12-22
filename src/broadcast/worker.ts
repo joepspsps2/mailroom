@@ -4,11 +4,15 @@ import { personalize } from '../compose/personalize.ts';
 import { unsubscribeLinks, unsubSecrets } from '../unsub.ts';
 import type { ListDb } from '../lists.ts';
 import type { CampaignRow } from './campaigns.ts';
-import { consumeBatch, tick, type BroadcastDeps, type BroadcastMessage, type QueueMessageLike, type RecipientRow, type RenderResult } from './dispatch.ts';
+import { consumeBatch, tick, type Alert, type BroadcastDeps, type BroadcastMessage, type QueueMessageLike, type RecipientRow, type RenderResult } from './dispatch.ts';
 import type { IngestOptions } from './events.ts';
 import { FakePostman, type FakeRule, type Postman } from './postman.ts';
 import { parseAllowed, type TestSendDeps } from './test-send.ts';
 import { SesPostman } from './ses.ts';
+import { sendBroadcastAlert } from '../alert.ts';
+import { scrubEmails } from '../export.ts';
+import { resolveConfig } from './config.ts';
+import { explainPause } from './explain.ts';
 import { trackHost, trackSecrets, trackSigner } from '../track.ts';
 import { refSecrets, signRef } from '../ref.ts';
 
@@ -40,6 +44,10 @@ export interface BroadcastEnv {
   UNSUB_TOKEN_SECRET_PREVIOUS?: string;
   UNSUB_BASE_URL?: string;
   UNSUB_MAILTO?: string;
+  /** 告警 webhook（https，POST JSON；與退訂告警共用）。沒設＝群發的暫停與煞車只寫 log。 */
+  UNSUB_ALERT_WEBHOOK?: string;
+  /** 選填：告警 webhook 的 Bearer 口令（Secret）。 */
+  UNSUB_ALERT_TOKEN?: string;
   /** 允許收測試信的內部信箱（JSON 陣列或逗號分隔）。沒設＝測試信功能關閉。 */
   TEST_RECIPIENTS?: string | string[];
   /** 追蹤網址的根（https，例 https://t.example.com）。要同時有 TRACK_TOKEN_SECRET 才開追蹤端點。 */
@@ -180,6 +188,21 @@ export function trackFromEnv(env: BroadcastEnv): TrackFor | undefined {
   };
 }
 
+/**
+ * 預設的告警：全部寫 log；紅、黃級另送告警 webhook。
+ * uncertain 是一位收件人一則，不送（連續幾封會觸發暫停、零星幾封會在對帳時觸發暫停，那時才通知）。
+ */
+export function broadcastAlert(env: BroadcastEnv, fetchFn?: typeof fetch, sleep?: (ms: number) => Promise<void>) {
+  return async (a: Alert): Promise<void> => {
+    (a.level === 'info' ? console.log : console.warn)('broadcast', a.level, a.code, a.campaign ?? '-', a.message);
+    if (a.level === 'info' || a.code === 'uncertain') return;
+    const reason = a.campaign ? a.message.split(`campaign ${a.campaign} paused: `)[1] : undefined;
+    const why = reason ? explainPause(reason, resolveConfig(env.BROADCAST_CONFIG as never)) : null;
+    const text = [`[${a.level}] newsletter: ${a.message}`, why ? `${why.summary} ${why.suggestion}` : ''].filter(Boolean).join(' — ');
+    await sendBroadcastAlert({ url: env.UNSUB_ALERT_WEBHOOK, token: env.UNSUB_ALERT_TOKEN, fetch: fetchFn }, { level: a.level, code: a.code.split(':')[0], campaign: a.campaign, text: String(scrubEmails(text)) }, undefined, sleep);
+  };
+}
+
 export interface BroadcastWiring {
   render?: BroadcastDeps['render'];
   feedback?: IngestOptions['feedback'];
@@ -201,7 +224,7 @@ export function broadcastDeps(env: BroadcastEnv, wiring: BroadcastWiring = {}): 
     render: wiring.render ?? personalizeRender(unsubLinksFromEnv(env), trackFromEnv(env), refFromEnv(env)),
     feedback: wiring.feedback,
     unsub: { secrets: unsubSecrets(env.UNSUB_TOKEN_SECRET, env.UNSUB_TOKEN_SECRET_PREVIOUS), baseUrl: env.UNSUB_BASE_URL, mailto: env.UNSUB_MAILTO },
-    alert: wiring.alert ?? ((a) => (a.level === 'info' ? console.log : console.warn)('broadcast', a.level, a.code, a.campaign ?? '-', a.message)),
+    alert: wiring.alert ?? broadcastAlert(env),
   };
 }
 

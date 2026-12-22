@@ -89,8 +89,9 @@ export async function reconcileCampaign(db: Db, campaignId: string, cfg: Pick<Br
     )
     .bind(campaignId)
     .first<{ sends: number; delivered: number; hard: number; soft: number; complained: number; outcome: number }>();
+  // 只算凍結名單裡的人：測試信的事件沒有聯絡人編號，不屬於任何一位收件人。
   const dup = await db
-    .prepare("SELECT COUNT(*) AS n FROM (SELECT contact_id FROM events WHERE campaign_id = ? AND type = 'send' GROUP BY contact_id HAVING COUNT(DISTINCT COALESCE(provider_message_id, provider_event_id)) > 1)")
+    .prepare("SELECT COUNT(*) AS n FROM (SELECT contact_id FROM events WHERE campaign_id = ? AND type = 'send' AND contact_id IS NOT NULL GROUP BY contact_id HAVING COUNT(DISTINCT COALESCE(provider_message_id, provider_event_id)) > 1)")
     .bind(campaignId)
     .first<{ n: number }>();
   const sends = Number(ev?.sends ?? 0);

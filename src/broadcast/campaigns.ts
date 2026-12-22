@@ -325,6 +325,7 @@ export async function resumeCampaign(db: Db, id: string, note: string, opts: { m
   const hold = await db.prepare('SELECT reason FROM domain_holds WHERE domain = ? AND released_at IS NULL LIMIT 1').bind(opts.marketingDomain).first<{ reason: string }>();
   if (hold) return { ok: false, reason: 'domain_held' };
   // 「最後進度」順便更新：不然暫停很久之後一續寄，就被當成 Queue 卡住。
+  // 每分鐘錯誤的「已通知」記號也清掉：人說修好了卻還在錯，要再通知一次。
   // 只有「讓這期停下來的那一道煞車」從續寄這一刻重新起算（ackBrake＋brakeSince）：人查過的就是那一項。
   // 為了別的原因暫停（人工、Queue 卡住、對帳…）再續寄，比率照舊全部算，不會被清零。
   const c = await getCampaign(db, id);
@@ -332,7 +333,7 @@ export async function resumeCampaign(db: Db, id: string, note: string, opts: { m
   const t = nowIso(opts.now);
   return move(
     db, id, ['paused'], 'sending',
-    "pause_reason = NULL, last_progress_at = ?, waiting_since = NULL, counts = json_set(COALESCE(counts, '{}'), '$.lastResumeNote', ?, '$.ackBrake', ?, '$.brakeSince', ?)",
+    "pause_reason = NULL, last_progress_at = ?, waiting_since = NULL, counts = json_set(COALESCE(counts, '{}'), '$.lastResumeNote', ?, '$.ackBrake', ?, '$.brakeSince', ?, '$.tickError', json('false'))",
     [t, n, m ? m[1] : null, m ? t : null], opts.now,
   );
 }

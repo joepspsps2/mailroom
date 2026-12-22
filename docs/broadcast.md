@@ -43,7 +43,7 @@ draft ──approve──▶ approved ──schedule──▶ scheduled ──(c
    row in `messages` (`stream='marketing'`, `tier='marketing'`, key `c:{issue}:{contact}`).
 8. **Reconcile** — when nobody is left to send, the engine checks
    `frozen = sent + skipped (per reason) + failed + uncertain + pending`, that every sent recipient has a `sent` ledger
-   row and the ledger has no extra ones, and that provider events show no second mail to anyone. Only then is the issue
+   row and the ledger has no extra ones, and that provider events show no second mail to any recipient (test mail is not counted). Only then is the issue
    `done`. Any mismatch pauses it (`reconcile_mismatch:…`) for a person to look at. Events that simply have not arrived
    yet (deliveries, late complaints) are listed as `awaiting`, not as a mismatch. Run `POST /v1/campaigns/{id}/reconcile`
    again later (for example after 72 hours) for the final numbers.
@@ -55,7 +55,8 @@ draft ──approve──▶ approved ──schedule──▶ scheduled ──(c
   stuck in `sending` is never re-claimed: if the Worker died mid-hand-over, or the provider threw (we cannot know whether
   it accepted the mail), that recipient becomes `uncertain`. A provider event for that mail settles it as sent; otherwise
   a person decides with `POST /v1/campaigns/{id}/resolve { contact, as: 'sent' | 'failed', note }`. An issue with
-  `uncertain` recipients cannot reach `done`.
+  `uncertain` recipients cannot reach `done`. `uncertainStreak` (3) of them in a row pause the issue
+  (`brake:uncertain_streak:…`); the rest of the list stays unsent and continues after a resume.
 - Queue redelivery, the same person released twice, or a stuck release re-sent after `stuckMinutes` (10): the consumer
   only hands over recipients whose state is `enqueued`, and the ledger key catches the rest.
 - Nothing is handed over while the issue is not `sending` or the sender domain is on hold.
@@ -79,7 +80,11 @@ release, the domain rate counts only mails sent after the release. An issue that
 days even if `LEDGER_RETENTION_DAYS` is shorter (de-duplication and the domain rate depend on them). Transactional mail (the "must
 deliver" desk) is not affected by any of this: it uses another sender domain and its own providers.
 
-Alerts (started, paused, finished, blocked) go to the `alert` hook you pass in; the engine does not send them itself.
+Alerts (started, paused, finished, blocked) go to the `alert` hook. The Worker's default hook logs every alert and also
+`POST`s the red and yellow ones to `UNSUB_ALERT_WEBHOOK` (the same webhook as the unsubscribe alerts; not set = log only)
+as JSON `{ event: "broadcast_<code>", at, level, campaign?, text, content }`, tried up to three times. Each pause is
+announced once. A single `uncertain` recipient is only logged. A repeating per-minute error is announced once until a
+run succeeds or the issue is resumed. If you call `tick` / `consume` yourself, you decide what the hook does.
 
 ## Warm-up ladder
 
@@ -189,6 +194,7 @@ without an unsubscribe link. Headers produced by a custom `render` are checked a
 | `waveGateMinSent` | 1 (max 100) | mails the previous wave must have sent before its bounce rate is judged. With 30-person waves one bounce is 3.3%, over the 2% gate |
 | `startGraceMinutes` | 360 (max 2880) | a scheduled issue more than this many minutes past its time (provider unhealthy or unreachable, domain on hold, Worker down) goes back to **`draft`** (approval and preview are cleared) with a yellow alert `start_stale` instead of starting late: look at it again, approve it again, schedule it again. An issue that did start but handed **no mail at all** to the provider for this long is paused (`brake:start_stale`) |
 | `stuckMinutes` / `stallMinutes` | 10 / 30 | re-release / queue-stalled brake |
+| `uncertainStreak` | 3 (max 20) | this many unknown outcomes in a row pause the issue |
 | `maxAttempts` / `throttleRetrySeconds` | 3 / 30 | temporary failures / throttling |
 | `utcOffsetHours` | 8 | which local day the daily cap uses |
 | `limitsRefreshMinutes` | 60 | how often provider limits and health are read |
